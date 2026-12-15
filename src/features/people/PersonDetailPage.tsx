@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Eye, Lock } from "lucide-react";
+import { Eye, EyeOff, Lock } from "lucide-react";
 import { toast } from "sonner";
 import { fetchPersonDetail, unmaskPersonPii } from "@/api/admin";
 import { ErrorState, KeyValue, Money, Note, PageHeader, Panel, StatTile } from "@/components/admin/kit";
@@ -18,7 +18,7 @@ import type { PersonPiiReveal } from "@/types/domain";
 export default function PersonDetailPage() {
   const { userId = "" } = useParams();
   const operator = useOperator();
-  const { needsStepUpReauth } = useSession();
+  const { locked, needsStepUpReauth } = useSession();
   const queryClient = useQueryClient();
 
   const [piiOpen, setPiiOpen] = useState(false);
@@ -26,6 +26,15 @@ export default function PersonDetailPage() {
   const [piiError, setPiiError] = useState<string | null>(null);
   const [revealedPii, setRevealedPii] = useState<PersonPiiReveal | null>(null);
   const [reauthOpen, setReauthOpen] = useState(false);
+
+  // Security hygiene: immediately mask opened PII when the session locks or target user changes.
+  useEffect(() => {
+    if (locked) setRevealedPii(null);
+  }, [locked]);
+
+  useEffect(() => {
+    setRevealedPii(null);
+  }, [userId]);
 
   const detailQuery = useQuery({
     queryKey: ["admin", "people", userId],
@@ -51,7 +60,7 @@ export default function PersonDetailPage() {
     return (
       <div className="space-y-4" aria-busy="true">
         <div className="skeleton h-9 w-72" />
-        <div className="grid grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <div className="skeleton h-32 rounded-[14px]" />
           <div className="skeleton h-32 rounded-[14px]" />
           <div className="skeleton h-32 rounded-[14px]" />
@@ -96,27 +105,33 @@ export default function PersonDetailPage() {
         sub={`${u.email} | ${u.phoneE164}`}
         actions={
           u.doerProfile ? (
-            <Button
-              variant="outline"
-              onClick={() => {
-                setPiiError(null);
-                setPiiOpen(true);
-              }}
-            >
-              <Eye className="h-4 w-4" /> Unmask PII (audited)
-            </Button>
+            revealedPii ? (
+              <Button variant="outline" onClick={() => setRevealedPii(null)}>
+                <EyeOff className="h-4 w-4" /> Hide PII
+              </Button>
+            ) : (
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setPiiError(null);
+                  setPiiOpen(true);
+                }}
+              >
+                <Eye className="h-4 w-4" /> Unmask PII (audited)
+              </Button>
+            )
           ) : null
         }
       />
 
-      <div className="grid grid-cols-4 gap-3.5">
+      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
         <StatTile label="Projects" tone="ink" value={String(u.projectsCount)} foot={`Joined ${formatIstDate(u.createdAt)}`} />
         <StatTile label="Money total" tone="sky" value={<Money amount={u.totalMoneyInr} />} foot="Cumulative INR" />
         <StatTile label="Flags" tone="plain" value={String(u.flagsCount)} foot="Project escalations" />
         <StatTile label="Tickets" tone="plain" value={String(u.ticketsCount)} foot="Support tickets" />
       </div>
 
-      <div className="grid grid-cols-2 gap-5">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <Panel title="Profile details">
           <KeyValue
             cols={2}
@@ -183,7 +198,7 @@ export default function PersonDetailPage() {
         </Panel>
       </div>
 
-      <div className="grid grid-cols-2 gap-5">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <Panel title="Recent projects" sub={`${d.projects.length} shown`}>
           {d.projects.length === 0 ? (
             <p className="text-sm text-pos-ink/55">No linked projects.</p>

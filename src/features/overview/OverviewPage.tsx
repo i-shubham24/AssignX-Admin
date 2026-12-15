@@ -137,8 +137,8 @@ export default function OverviewPage() {
       />
 
       {/* SynTax Today Row: Mint Pixel Hero Card + 4 KPI StatTiles */}
-      <section className="grid grid-cols-12 gap-3.5" aria-label="Operational summary">
-        <div className="pixel-host relative col-span-4 flex min-h-[180px] flex-col overflow-hidden rounded-[14px] bg-mint p-5 text-[#141416]">
+      <section className="grid grid-cols-1 gap-3.5 xl:grid-cols-12" aria-label="Operational summary">
+        <div className="pixel-host relative flex min-h-[180px] flex-col overflow-hidden rounded-[14px] bg-mint p-5 text-[#141416] xl:col-span-4">
           <PixelField seed={12} count={34} cell={14} cols={20} rows={10} color="#c9f9d8" maxOpacity={0.75} />
           <p className="relative text-[12.5px] font-medium text-[#141416]/75">Immediate intervention</p>
           {topStalled ? (
@@ -147,15 +147,15 @@ export default function OverviewPage() {
                 {topStalled.code}: {topStalled.title}
               </p>
               <p className="relative text-[13px] text-[#141416]/75">Stalled project in no queue</p>
-              <div className="relative mt-auto flex items-end justify-between gap-3 pt-4">
-                <p className="text-[34px] font-semibold leading-none tracking-[-0.04em] tabular">
+              <div className="relative mt-auto flex flex-wrap items-end justify-between gap-3 pt-4">
+                <p className="text-[32px] font-semibold leading-none tracking-[-0.04em] tabular">
                   {data?.stalledProjects.length ?? 0}
                   <span className="ml-2 text-[14px] font-medium tracking-normal">stalled alert(s)</span>
                 </p>
                 <button
                   type="button"
                   onClick={() => navigate(`/ledger/${topStalled.id}`)}
-                  className="flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-[#141416] px-4 text-[12.5px] font-medium text-white"
+                  className="flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-[#141416] px-4 text-[12.5px] font-medium text-white transition-opacity hover:opacity-90"
                 >
                   Open <ArrowUpRight className="h-3.5 w-3.5" />
                 </button>
@@ -165,15 +165,15 @@ export default function OverviewPage() {
             <>
               <p className="relative mt-2 truncate text-[18px] font-semibold tracking-[-0.02em]">{topBreach.projectCode}</p>
               <p className="relative text-[13px] text-[#141416]/75">{QUEUE_META[topBreach.queue].label}</p>
-              <div className="relative mt-auto flex items-end justify-between gap-3 pt-4">
-                <p className="text-[34px] font-semibold leading-none tracking-[-0.04em] tabular">
+              <div className="relative mt-auto flex flex-wrap items-end justify-between gap-3 pt-4">
+                <p className="text-[32px] font-semibold leading-none tracking-[-0.04em] tabular">
                   {formatSpan(topBreach.overByMinutes * MINUTE)}
                   <span className="ml-1.5 text-[14px] font-medium tracking-normal">over SLA</span>
                 </p>
                 <button
                   type="button"
                   onClick={() => navigate(`/ledger/${topBreach.projectId}`)}
-                  className="flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-[#141416] px-4 text-[12.5px] font-medium text-white"
+                  className="flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-[#141416] px-4 text-[12.5px] font-medium text-white transition-opacity hover:opacity-90"
                 >
                   Open <ArrowUpRight className="h-3.5 w-3.5" />
                 </button>
@@ -184,7 +184,7 @@ export default function OverviewPage() {
           )}
         </div>
 
-        <div className="col-span-8 grid grid-cols-4 gap-3.5">
+        <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4 xl:col-span-8">
           <StatTile
             label="Revenue today"
             tone="ink"
@@ -226,16 +226,16 @@ export default function OverviewPage() {
           type="button"
           onClick={() => setRadarOpen((o) => !o)}
           aria-expanded={radarOpen}
-          className="flex w-full items-center justify-between gap-3 text-left"
+          className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-[10px] text-left transition-colors hover:bg-pos-muted/40"
         >
-          <h2 id="risk-radar-title" className="flex items-center gap-2 text-[15px] font-semibold text-pos-ink">
-            <ShieldAlert className="h-4 w-4 text-sky" aria-hidden="true" />
-            Live alerts and stalled monitor
+          <h2 id="risk-radar-title" className="flex flex-wrap items-center gap-2 text-[15px] font-semibold text-pos-ink">
+            <ShieldAlert className="h-4 w-4 shrink-0 text-sky" aria-hidden="true" />
+            <span>Live alerts and stalled monitor</span>
             <span className="text-[12.5px] font-normal text-pos-ink/55">
               identity checks, webhook health, queue age, 48h stale progress, stalled projects
             </span>
           </h2>
-          <ChevronDown className={`h-4 w-4 text-pos-ink/60 transition-transform ${radarOpen ? "" : "-rotate-90"}`} />
+          <ChevronDown className={`h-4 w-4 shrink-0 text-pos-ink/60 transition-transform ${radarOpen ? "" : "-rotate-90"}`} />
         </button>
 
         <AnimatePresence initial={false}>
@@ -247,7 +247,7 @@ export default function OverviewPage() {
               transition={{ duration: 0.25 }}
               className="overflow-hidden"
             >
-              <div className="mt-3 grid grid-cols-4 gap-3">
+              <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
                 {data.alerts.map((al) => {
                   const active = selectedAlert?.id === al.id;
                   return (
@@ -255,7 +255,7 @@ export default function OverviewPage() {
                       key={al.id}
                       type="button"
                       onClick={() => setSelectedAlert(active ? null : al)}
-                      className={`flex flex-col rounded-[12px] bg-pos-surface p-3.5 text-left ring-1 transition-colors hover:bg-pos-muted/60 ${
+                      className={`flex cursor-pointer flex-col rounded-[12px] bg-pos-surface p-3.5 text-left ring-1 transition-[background-color,transform] duration-150 hover:-translate-y-0.5 hover:bg-pos-muted/60 ${
                         active
                           ? "ring-2 ring-sky"
                           : al.severity === "critical"
@@ -320,7 +320,7 @@ export default function OverviewPage() {
       ) : null}
 
       {/* Projects by 7 Statuses + Queue Health */}
-      <div className="grid grid-cols-[0.9fr_1.1fr] gap-5">
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-[0.9fr_1.1fr]">
         <Panel title="Projects by status" sub="Click any status to inspect in the project ledger">
           {data ? (
             <div className="space-y-5">
@@ -329,12 +329,12 @@ export default function OverviewPage() {
                 centerLabel="All projects"
                 centerValue={String(data.totalProjects)}
               />
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 {PROJECT_STATUS_ORDER.map((st) => (
                   <Link
                     key={st}
                     to={`/ledger?status=${st}`}
-                    className="flex items-center justify-between rounded-[10px] border border-pos-line/70 px-3 py-2 transition-colors hover:bg-pos-tint/60"
+                    className="flex cursor-pointer items-center justify-between rounded-[10px] border border-pos-line/70 px-3 py-2 transition-colors hover:border-pos-accent/40 hover:bg-pos-tint/60"
                   >
                     <StatusPill status={st} />
                     <span className="tabular text-sm font-semibold text-pos-ink">{data.projectsByStatus[st]}</span>

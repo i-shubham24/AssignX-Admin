@@ -12,11 +12,18 @@ export function CommandPalette() {
   const setOpen = useUiStore((s) => s.setCommandOpen);
   const dark = useUiStore((s) => s.dark);
   const toggleDark = useUiStore((s) => s.toggleDark);
-  const { lockSession } = useSession();
+  const { operator, locked, lockSession } = useSession();
   const [query, setQuery] = useState("");
 
   useEffect(() => {
+    if ((!operator || locked) && open) {
+      setOpen(false);
+    }
+  }, [operator, locked, open, setOpen]);
+
+  useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (!operator || locked) return;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setOpen(!open);
@@ -24,7 +31,7 @@ export function CommandPalette() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, setOpen]);
+  }, [operator, locked, open, setOpen]);
 
   const results = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -32,6 +39,8 @@ export function CommandPalette() {
       (n) => !needle || n.label.toLowerCase().includes(needle) || n.keywords.includes(needle),
     );
   }, [query]);
+
+  if (!operator || locked) return null;
 
   return (
     <Dialog
@@ -67,7 +76,7 @@ export function CommandPalette() {
                       setQuery("");
                       navigate(item.to);
                     }}
-                    className="flex w-full items-center gap-3 rounded-[10px] px-3 py-2 text-left text-[13.5px] text-pos-ink transition-colors hover:bg-pos-tint"
+                    className="flex w-full cursor-pointer items-center gap-3 rounded-[10px] px-3 py-2 text-left text-[13.5px] text-pos-ink transition-colors hover:bg-pos-tint"
                   >
                     <Icon className="h-4 w-4 text-pos-accent" aria-hidden="true" />
                     <span className="flex-1 font-medium">{item.label}</span>
@@ -89,7 +98,7 @@ export function CommandPalette() {
                 toggleDark();
                 setOpen(false);
               }}
-              className="inline-flex items-center gap-1.5 rounded-full border border-pos-line px-3 py-1.5 text-xs font-medium text-pos-ink hover:bg-pos-muted"
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-pos-line px-3 py-1.5 text-xs font-medium text-pos-ink hover:bg-pos-muted"
             >
               {dark ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
               {dark ? "Switch to light mode" : "Switch to dark mode"}
@@ -100,7 +109,7 @@ export function CommandPalette() {
                 setOpen(false);
                 lockSession();
               }}
-              className="inline-flex items-center gap-1.5 rounded-full border border-pos-line px-3 py-1.5 text-xs font-medium text-pos-ink hover:bg-pos-muted"
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-pos-line px-3 py-1.5 text-xs font-medium text-pos-ink hover:bg-pos-muted"
             >
               <Lock className="h-3.5 w-3.5" />
               Lock console

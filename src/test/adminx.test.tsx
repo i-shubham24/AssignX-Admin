@@ -9,18 +9,20 @@ import * as adminApi from "@/api/admin";
 import * as db from "@/demo/db";
 import AuditLogPage from "@/features/audit/AuditLogPage";
 import BansPage from "@/features/bans/BansPage";
+import ConfigPage from "@/features/config/ConfigPage";
 import RolesPage from "@/features/roles/RolesPage";
+import { CommandPalette } from "@/features/shell/CommandPalette";
 import { computeCumulativeTds, revenueSplit } from "@/lib/margin";
 import { formatInr, parseMajorToMinor, percentOf, sumMinor } from "@/lib/money";
 import { SessionContext, type SessionContextValue } from "@/providers/session";
 import type { AdminConsoleRole, AdminOperator } from "@/types/domain";
 
-function makeSessionValue(role: AdminConsoleRole): SessionContextValue {
+function makeSessionValue(role: AdminConsoleRole, locked = false): SessionContextValue {
   const operator: AdminOperator = db.findDemoOperatorByRole(role);
   return {
     operator,
     loading: false,
-    locked: false,
+    locked,
     lastReauthAt: Date.now(),
     signInDemo: () => {},
     hydrateRestSession: async () => operator,
@@ -32,13 +34,13 @@ function makeSessionValue(role: AdminConsoleRole): SessionContextValue {
   };
 }
 
-function renderWithProviders(ui: React.ReactElement, role: AdminConsoleRole = "FOUNDER") {
+function renderWithProviders(ui: React.ReactElement, role: AdminConsoleRole = "FOUNDER", locked = false) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   return render(
     <QueryClientProvider client={client}>
-      <SessionContext.Provider value={makeSessionValue(role)}>
+      <SessionContext.Provider value={makeSessionValue(role, locked)}>
         <MemoryRouter>{ui}</MemoryRouter>
       </SessionContext.Provider>
     </QueryClientProvider>,
@@ -219,5 +221,50 @@ describe("AdminX core security, money, and workflow guarantees", () => {
       expect(content, `${file} must not contain "escrow"`).not.toMatch(/escrow/i);
       expect(content, `${file} must not contain em dash`).not.toContain("\u2014");
     }
+  });
+
+  it("switches across all 10 ConfigPage tabs without stale draft crashes", async () => {
+    renderWithProviders(<ConfigPage />, "FOUNDER");
+    await screen.findByText(/33% Supervisor, 33% Doer pool/i);
+
+    const user = userEvent.setup();
+    const tabs = [
+      "Rate reference",
+      "Doer levels",
+      "Categories",
+      "Referrals",
+      "Credit cap",
+      "Urgency tiers",
+      "SLA targets",
+      "TDS 194J",
+      "Reserve",
+      "Revenue split",
+    ];
+    for (const label of tabs) {
+      await user.click(screen.getByRole("tab", { name: label }));
+    }
+    expect(await screen.findByText(/33% Supervisor, 33% Doer pool/i)).toBeInTheDocument();
+  });
+
+  it("neutralizes CSV formula injection and preserves negative decimals in exports", () => {
+    expect(db.escapeCsv("=HYPERLINK(\"http://evil\",\"x\")")).toBe('"\'=HYPERLINK(""http://evil"",""x"")"');
+    expect(db.escapeCsv("+SUM(A1:A2)")).toBe("'+SUM(A1:A2)");
+    expect(db.escapeCsv("@cmd")).toBe("'@cmd");
+    expect(db.escapeCsv("-cmd")).toBe("'-cmd");
+    expect(db.escapeCsv("-1250.50")).toBe("-1250.50");
+  });
+
+  it("blocks CommandPalette when session is locked and prevents self-revocation in RolesPage", async () => {
+    renderWithProviders(<CommandPalette />, "FOUNDER", true);
+    const user = userEvent.setup();
+    await user.keyboard("{Control>}k{/Control}");
+    expect(screen.queryByRole("dialog", { name: /quick navigation/i })).not.toBeInTheDocument();
+
+    const founder = db.findDemoOperatorByRole("FOUNDER");
+    renderWithProviders(<RolesPage />, "FOUNDER");
+    await screen.findByText(founder.fullName);
+    const selfRow = screen.getByText(founder.fullName).closest("tr")!;
+    expect(within(selfRow).queryByRole("button", { name: /revoke/i })).not.toBeInTheDocument();
+    expect(within(selfRow).getByText(/current session/i)).toBeInTheDocument();
   });
 });

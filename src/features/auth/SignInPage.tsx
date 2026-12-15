@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Navigate, useNavigate } from "react-router-dom";
+import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { ArrowRight, Check, Lock, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { AdminXMark, PixelField, StepMark } from "@/components/admin/primitives";
@@ -16,6 +16,12 @@ import type { AdminConsoleRole } from "@/types/domain";
 export default function SignInPage() {
   const { operator, signInDemo, hydrateRestSession } = useSession();
   const navigate = useNavigate();
+  const location = useLocation();
+  const rawFrom = (location.state as { from?: unknown } | null)?.from;
+  const redirectTo =
+    typeof rawFrom === "string" && rawFrom.startsWith("/") && !rawFrom.startsWith("//") && !rawFrom.startsWith("/sign-in")
+      ? rawFrom
+      : "/";
 
   const [step, setStep] = useState<"email" | "code" | "mfa">("email");
   const [email, setEmail] = useState("");
@@ -26,7 +32,7 @@ export default function SignInPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  if (operator) return <Navigate to="/" replace />;
+  if (operator) return <Navigate to={redirectTo} replace />;
 
   const handleEmailSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -132,7 +138,7 @@ export default function SignInPage() {
 
     if (env.demoMode) {
       signInDemo(demoRole, email);
-      navigate("/", { replace: true });
+      navigate(redirectTo, { replace: true });
       return;
     }
 
@@ -159,7 +165,7 @@ export default function SignInPage() {
         setError("Account is not authorized for AdminX.");
         return;
       }
-      navigate("/", { replace: true });
+      navigate(redirectTo, { replace: true });
     } catch (err) {
       setTotp("");
       setError(toUserError(err, "Authenticator verification failed."));
@@ -257,7 +263,7 @@ export default function SignInPage() {
                           setEmail("founder@assignexperts.in");
                           setDemoRole("FOUNDER");
                         }}
-                        className="rounded-full bg-pos-surface px-2.5 py-1 font-medium text-pos-ink ring-1 ring-pos-line hover:bg-pos-tint"
+                        className="cursor-pointer rounded-full bg-pos-surface px-2.5 py-1 font-medium text-pos-ink ring-1 ring-pos-line transition-colors hover:bg-pos-tint"
                       >
                         founder@assignexperts.in
                       </button>
@@ -267,7 +273,7 @@ export default function SignInPage() {
                           setEmail("admin@assignexperts.in");
                           setDemoRole("ADMIN");
                         }}
-                        className="rounded-full bg-pos-surface px-2.5 py-1 font-medium text-pos-ink ring-1 ring-pos-line hover:bg-pos-tint"
+                        className="cursor-pointer rounded-full bg-pos-surface px-2.5 py-1 font-medium text-pos-ink ring-1 ring-pos-line transition-colors hover:bg-pos-tint"
                       >
                         admin@assignexperts.in
                       </button>
@@ -287,6 +293,7 @@ export default function SignInPage() {
                     <Input
                       id={id}
                       inputMode="numeric"
+                      autoComplete="one-time-code"
                       maxLength={6}
                       autoFocus
                       value={code}
@@ -306,7 +313,7 @@ export default function SignInPage() {
                     setStep("email");
                     setError(null);
                   }}
-                  className="w-full text-center text-xs font-medium text-pos-ink/60 hover:text-pos-ink"
+                  className="w-full cursor-pointer text-center text-xs font-medium text-pos-ink/60 hover:text-pos-ink hover:underline"
                 >
                   Use a different email
                 </button>
@@ -321,8 +328,8 @@ export default function SignInPage() {
                         type="button"
                         onClick={() => setDemoRole(r)}
                         className={cn(
-                          "flex-1 rounded-[8px] py-1.5 font-semibold transition-colors",
-                          demoRole === r ? "bg-pos-surface text-pos-ink shadow-soft-sm" : "text-pos-ink/60",
+                          "flex-1 cursor-pointer rounded-[8px] py-1.5 font-semibold transition-colors",
+                          demoRole === r ? "bg-pos-surface text-pos-ink shadow-soft-sm" : "text-pos-ink/60 hover:text-pos-ink",
                         )}
                       >
                         {r === "FOUNDER" ? "Founder" : "Admin"}
@@ -341,6 +348,7 @@ export default function SignInPage() {
                     <Input
                       id={id}
                       inputMode="numeric"
+                      autoComplete="off"
                       maxLength={8}
                       autoFocus
                       value={totp}

@@ -46,7 +46,7 @@ export function DialogContent({
             )}
           </div>
           <DialogPrimitive.Close
-            className="-mr-1.5 -mt-1 rounded-full p-1.5 text-pos-ink/55 transition-colors hover:bg-pos-muted hover:text-pos-ink"
+            className="-mr-1.5 -mt-1 cursor-pointer rounded-full p-1.5 text-pos-ink/55 transition-colors hover:bg-pos-muted hover:text-pos-ink"
             aria-label="Close"
           >
             <X className="h-4 w-4" />

@@ -18,7 +18,7 @@ export default function ProjectDetailPage() {
     return (
       <div className="space-y-4" aria-busy="true">
         <div className="skeleton h-9 w-80" />
-        <div className="grid grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <div className="skeleton h-36 rounded-[14px]" />
           <div className="skeleton h-36 rounded-[14px]" />
           <div className="skeleton h-36 rounded-[14px]" />
@@ -58,7 +58,7 @@ export default function ProjectDetailPage() {
         </Note>
       ) : null}
 
-      <div className="grid grid-cols-5 gap-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
         <StatTile label="Client quote" tone="ink" value={<Money amount={p.quoteAmountInr} />} foot={`Paid: ${p.paidInr > 0 ? "Captured" : "Unpaid"}`} />
         <StatTile label="Doer cost" tone="plain" value={<Money amount={p.doerCostInr} />} foot={`${d.doers.length} doer allocation(s)`} />
         <StatTile label="Supervisor share (33%)" tone="plain" value={<Money amount={p.supervisorShareInr} />} foot={p.supervisorName ?? "Unassigned"} />
@@ -71,7 +71,7 @@ export default function ProjectDetailPage() {
         />
       </div>
 
-      <div className="grid grid-cols-[1.2fr_0.8fr] gap-5">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1.2fr_0.8fr]">
         <Panel title="Lifecycle & money summary">
           <KeyValue
             cols={3}
@@ -101,6 +101,14 @@ export default function ProjectDetailPage() {
               { k: "Credits redeemed", v: <Money amount={p.creditsRedeemedInr} /> },
               { k: "Gateway fee", v: <Money amount={p.gatewayFeeInr} /> },
               { k: "Chargeback reserve", v: d.reserve ? <Money amount={d.reserve.amountInr} /> : "None held" },
+              ...(p.quoteCurrency !== "INR" && p.quoteAmountMinor !== null
+                ? [
+                    {
+                      k: "Original quote currency",
+                      v: <Money amount={p.quoteAmountMinor} currency={p.quoteCurrency} />,
+                    },
+                  ]
+                : []),
             ]}
           />
         </Panel>
@@ -177,7 +185,7 @@ export default function ProjectDetailPage() {
       </Panel>
 
       {/* Transactions & Invoices */}
-      <div className="grid grid-cols-[1.3fr_0.7fr] gap-5">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1.3fr_0.7fr]">
         <Panel title="Transactions" sub="Every money movement in INR minor units" flush>
           {d.transactions.length === 0 ? (
             <p className="p-5 text-sm text-pos-ink/55">No financial transactions yet.</p>
@@ -242,7 +250,7 @@ export default function ProjectDetailPage() {
       </div>
 
       {/* Timeline, Flags, Tickets, Ratings, Audit */}
-      <div className="grid grid-cols-2 gap-5">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <Panel title="Lifecycle timeline">
           <ol className="space-y-3 text-xs">
             {d.events.map((ev) => (

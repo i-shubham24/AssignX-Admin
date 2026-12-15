@@ -132,9 +132,12 @@ export async function call<T>(
       const errJson = (await res.json().catch(() => null)) as { message?: string | string[]; code?: string } | null;
       const msg = Array.isArray(errJson?.message) ? errJson.message.join(". ") : errJson?.message;
       if (res.status === 404 && isMissingRouteMessage(msg)) throw notConnectedError();
+      if (endpoint.method === "GET" && (res.status === 404 || res.status === 403)) {
+        // NFR-013: resource existence must not be leaked; show 403 and 404 identically on reads.
+        throw adminError("Resource not found or unavailable.", 404, "NOT_FOUND");
+      }
       if (res.status === 404 || res.status === 403) {
-        // Mask resource existence details on 403/404 where applicable while keeping clear role error messages
-        throw adminError(msg || "Resource not found or access denied.", res.status, errJson?.code);
+        throw adminError(msg || "Action could not be completed.", res.status, errJson?.code);
       }
       throw adminError(msg || "Request failed.", res.status, errJson?.code);
     }

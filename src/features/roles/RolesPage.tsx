@@ -67,8 +67,9 @@ export default function RolesPage() {
     },
   });
 
-  const runWithReauth = (fn: () => void) => {
+  const runWithReauth = (closeOuterModal: () => void, fn: () => void) => {
     if (needsStepUpReauth()) {
+      closeOuterModal();
       setPendingAction(() => fn);
       setReauthOpen(true);
       return;
@@ -111,30 +112,34 @@ export default function RolesPage() {
   const submitAppoint = (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
-    runWithReauth(() => {
-      roleMutation.mutate({
-        action: "appoint",
-        email,
-        fullName,
-        phoneE164,
-        role,
-        reason,
-      });
-    });
+    const payload = {
+      action: "appoint" as const,
+      email,
+      fullName,
+      phoneE164,
+      role,
+      reason,
+    };
+    runWithReauth(
+      () => setAppointOpen(false),
+      () => roleMutation.mutate(payload),
+    );
   };
 
   const submitRevoke = (e: React.FormEvent) => {
     e.preventDefault();
     if (!revokeTarget) return;
     setFormError(null);
-    runWithReauth(() => {
-      roleMutation.mutate({
-        action: "revoke",
-        email: revokeTarget.email,
-        role: revokeTarget.role as StaffRole,
-        reason,
-      });
-    });
+    const payload = {
+      action: "revoke" as const,
+      email: revokeTarget.email,
+      role: revokeTarget.role as StaffRole,
+      reason,
+    };
+    runWithReauth(
+      () => setRevokeTarget(null),
+      () => roleMutation.mutate(payload),
+    );
   };
 
   const columns: Column<DirectoryUser>[] = [
@@ -191,11 +196,12 @@ export default function RolesPage() {
       align: "right",
       cell: (r) => {
         const staffRole = r.role as StaffRole;
-        const allowed = canManageTargetRole(staffRole) && r.status === "active";
+        const isSelf = r.id === operator.id;
+        const allowed = canManageTargetRole(staffRole) && r.status === "active" && !isSelf;
         if (!allowed) {
           return (
             <span className="text-xs text-pos-ink/45">
-              {r.status !== "active" ? "Revoked" : !isFounder ? "Founder only" : "Protected"}
+              {isSelf ? "Current session" : r.status !== "active" ? "Revoked" : !isFounder ? "Founder only" : "Protected"}
             </span>
           );
         }

@@ -65,6 +65,11 @@ export default function ExportsPage() {
 
   const triggerExport = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!from || !to || from > to) {
+      setError("From date must be on or before To date.");
+      return;
+    }
+    setError(null);
     if (type === "tds" && needsStepUpReauth()) {
       setReauthOpen(true);
       return;
@@ -100,7 +105,7 @@ export default function ExportsPage() {
       ) : null}
 
       <Panel title="Create export" sub="Large ranges execute asynchronously with progress tracking">
-        <form onSubmit={triggerExport} className="grid grid-cols-[1.4fr_0.8fr_0.9fr_0.9fr_auto] items-end gap-4">
+        <form onSubmit={triggerExport} className="grid grid-cols-1 items-end gap-4 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-[1.4fr_0.9fr_1fr_1fr_auto]">
           <Field label="Export type" required>
             {() => (
               <Select
@@ -130,7 +135,7 @@ export default function ExportsPage() {
           <Field label="To date" required error={error}>
             {({ id }) => <Input id={id} type="date" value={to} onChange={(e) => setTo(e.target.value)} />}
           </Field>
-          <Button type="submit" variant="primary" loading={exportMutation.isPending}>
+          <Button type="submit" variant="primary" loading={exportMutation.isPending} className="sm:col-span-2 lg:col-span-4 xl:col-span-1">
             <FileSpreadsheet className="h-4 w-4" /> Generate export
           </Button>
         </form>
@@ -146,7 +151,7 @@ export default function ExportsPage() {
             {jobs.map((job) => (
               <li
                 key={job.exportId}
-                className="flex items-center justify-between gap-4 rounded-[12px] border border-pos-line bg-pos-muted/40 p-4"
+                className="flex flex-col justify-between gap-4 rounded-[12px] border border-pos-line bg-pos-muted/40 p-4 sm:flex-row sm:items-center"
               >
                 <div className="min-w-0 flex-1 space-y-1.5">
                   <div className="flex items-center gap-2">

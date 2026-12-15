@@ -35,7 +35,16 @@ export function ReauthDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) {
+          setCode("");
+          setError(null);
+        }
+        onOpenChange(next);
+      }}
+    >
       <DialogContent
         title="Confirm your identity"
         description={`Step-up authentication is required before: ${actionLabel}`}
@@ -61,6 +70,7 @@ export function ReauthDialog({
               <Input
                 id={id}
                 inputMode="numeric"
+                autoComplete="off"
                 maxLength={6}
                 autoFocus
                 placeholder="123456"

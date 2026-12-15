@@ -517,21 +517,67 @@ export function updateConfig<K extends ConfigKey>(
   // Validate key invariants
   if (key === "revenue_split") {
     const split = input.value as ConfigValueMap["revenue_split"];
+    if (
+      !Number.isFinite(split.supervisorPct) ||
+      !Number.isFinite(split.doerPct) ||
+      !Number.isFinite(split.platformPct) ||
+      split.supervisorPct < 0 ||
+      split.doerPct < 0 ||
+      split.platformPct < 0
+    ) {
+      throw adminError("Split percentages must be non-negative numbers.", 400);
+    }
     if (split.supervisorPct + split.doerPct + split.platformPct !== 100) {
       throw adminError("Supervisor, Doer pool, and AssignX percentages must sum to 100%.", 400);
-    }
-    if (split.supervisorPct < 0 || split.doerPct < 0 || split.platformPct < 0) {
-      throw adminError("Split percentages cannot be negative.", 400);
     }
   }
   if (key === "credit_cap_pct") {
     const cap = input.value as number;
-    if (cap < 0 || cap > 100) throw adminError("Credit cap must be between 0% and 100%.", 400);
+    if (!Number.isFinite(cap) || cap < 0 || cap > 100) {
+      throw adminError("Credit cap must be between 0% and 100%.", 400);
+    }
   }
   if (key === "referral_amounts") {
     const ref = input.value as ConfigValueMap["referral_amounts"];
+    if (!Number.isFinite(ref.clientCreditInrPaise) || ref.clientCreditInrPaise < 0) {
+      throw adminError("Client referral credit cannot be negative.", 400);
+    }
     if (ref.doerBonusInrPaise < 100_00 || ref.doerBonusInrPaise > 200_00) {
       throw adminError("Doer referral cash bonus must stay between Rs 100 and Rs 200.", 400);
+    }
+  }
+  if (key === "tds_settings") {
+    const tds = input.value as ConfigValueMap["tds_settings"];
+    if (!tds.section.trim() || !Number.isFinite(tds.ratePct) || tds.ratePct < 0 || tds.ratePct > 30 || tds.thresholdInrPaise < 0) {
+      throw adminError("Invalid TDS settings: rate must be 0-30% and threshold non-negative.", 400);
+    }
+  }
+  if (key === "reserve_settings") {
+    const resCfg = input.value as ConfigValueMap["reserve_settings"];
+    if (!Number.isFinite(resCfg.pct) || resCfg.pct < 0 || resCfg.pct > 50 || !Number.isFinite(resCfg.holdDays) || resCfg.holdDays < 1 || resCfg.holdDays > 365) {
+      throw adminError("Invalid reserve settings: hold % must be 0-50 and hold days 1-365.", 400);
+    }
+  }
+  if (key === "categories") {
+    const cats = input.value as ConfigValueMap["categories"];
+    if (!Array.isArray(cats) || cats.length === 0) {
+      throw adminError("At least one category must be configured.", 400);
+    }
+    const seen = new Set<string>();
+    for (const c of cats) {
+      const slug = c.slug.trim();
+      if (!slug || seen.has(slug) || !c.label.trim() || !c.expertLabel.trim()) {
+        throw adminError("Every category needs a unique slug, display label, and expert label.", 400);
+      }
+      seen.add(slug);
+    }
+  }
+  if (key === "rate_reference") {
+    const rows = input.value as ConfigValueMap["rate_reference"];
+    for (const r of rows) {
+      if (!r.category.trim() || r.lowMinor < 0 || r.typicalMinor < r.lowMinor || r.highMinor < r.typicalMinor) {
+        throw adminError("Rate reference bounds must satisfy 0 <= Low <= Typical <= High.", 400);
+      }
     }
   }
 
@@ -943,6 +989,9 @@ export function getPnlReport(params: {
 }): PnlReport {
   const fromMs = new Date(`${params.from}T00:00:00.000Z`).getTime();
   const toMs = new Date(`${params.to}T23:59:59.999Z`).getTime();
+  if (!Number.isFinite(fromMs) || !Number.isFinite(toMs) || fromMs > toMs) {
+    throw adminError("Start date must be before or equal to end date.", 400);
+  }
 
   const inRangeProjects = dbState.projects.filter((p) => {
     if (!p.paidAt || p.paidInr <= 0) return false;
@@ -1131,9 +1180,13 @@ export function listManualPnlEntries() {
 
 /* 8. Financial Exports --------------------------------------------------- */
 
-function escapeCsv(val: unknown): string {
-  const str = String(val ?? "");
-  if (/[",\n]/.test(str)) return `"${str.replace(/"/g, '""')}"`;
+export function escapeCsv(val: unknown): string {
+  let str = String(val ?? "");
+  // Prevent CSV formula injection (CWE-1236) in Excel / Google Sheets for non-numeric text cells
+  if (/^[=+@\t\r]/.test(str) || (/^-/.test(str) && !/^-\d+(\.\d+)?$/.test(str))) {
+    str = `'${str}`;
+  }
+  if (/[",\r\n]/.test(str)) return `"${str.replace(/"/g, '""')}"`;
   return str;
 }
 
@@ -1144,9 +1197,13 @@ export function startExportJob(
   const actor = requireAdminConsoleRole(actorId);
   const fromMs = new Date(`${params.from}T00:00:00.000Z`).getTime();
   const toMs = new Date(`${params.to}T23:59:59.999Z`).getTime();
+  if (!Number.isFinite(fromMs) || !Number.isFinite(toMs) || fromMs > toMs) {
+    throw adminError("Start date must be before or equal to end date.", 400);
+  }
 
   const inRangeProjects = dbState.projects.filter((p) => {
-    const ms = new Date(p.paidAt ?? p.createdAt).getTime();
+    if (!p.paidAt || p.paidInr <= 0) return false;
+    const ms = new Date(p.paidAt).getTime();
     return ms >= fromMs && ms <= toMs;
   });
 
@@ -1281,7 +1338,8 @@ export function startExportJob(
     rows = logs.map((a) => [a.id, a.at, a.actor.name, a.actor.role, a.action, a.target.type, a.target.id, a.reason ?? "", a.ip]);
   }
 
-  const csvLines = [headers.map(escapeCsv).join(","), ...rows.map((r) => r.map(escapeCsv).join(","))].join("\n");
+  const csvBody = [headers.map(escapeCsv).join(","), ...rows.map((r) => r.map(escapeCsv).join(","))].join("\n");
+  const csvLines = `\uFEFF${csvBody}`;
   const isLarge = rows.length > 25;
   const exportId = nextId("exp");
   const ext = params.format === "xlsx" ? "xlsx" : "csv";

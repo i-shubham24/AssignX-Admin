@@ -318,7 +318,13 @@ export function KeyValue({
     <dl
       className={cn(
         "grid gap-x-6 gap-y-3",
-        cols === 1 ? "grid-cols-1" : cols === 2 ? "grid-cols-2" : cols === 3 ? "grid-cols-3" : "grid-cols-4",
+        cols === 1
+          ? "grid-cols-1"
+          : cols === 2
+            ? "grid-cols-1 sm:grid-cols-2"
+            : cols === 3
+              ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3"
+              : "grid-cols-1 sm:grid-cols-2 lg:grid-cols-4",
         className,
       )}
     >
@@ -365,12 +371,12 @@ export function Segmented<T extends string>({
             aria-pressed={active}
             onClick={() => onChange(o.value)}
             className={cn(
-              "relative inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-[12.5px] font-medium transition-colors",
+              "relative inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-[12.5px] font-medium transition-colors",
               active
                 ? tone === "sky"
                   ? "bg-sky text-white dark:text-[#141416]"
                   : "bg-pos-ink text-pos-surface"
-                : "text-pos-ink/60 hover:text-pos-ink",
+                : "text-pos-ink/60 hover:bg-pos-surface/65 hover:text-pos-ink",
             )}
           >
             <span>{o.label}</span>

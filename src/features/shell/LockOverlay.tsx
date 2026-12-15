@@ -64,6 +64,7 @@ export function LockOverlay() {
               <Input
                 id={id}
                 inputMode="numeric"
+                autoComplete="off"
                 maxLength={6}
                 autoFocus
                 placeholder="123456"

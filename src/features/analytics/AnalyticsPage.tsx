@@ -74,7 +74,7 @@ export default function AnalyticsPage() {
         Privacy isolation: no project descriptions, titles, chat messages, or filenames are collected or shown in analytics. AssignX and Dolancer metrics never share identifiers.
       </Note>
 
-      <div className="grid grid-cols-[1.15fr_0.85fr] gap-5">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1.15fr_0.85fr]">
         <Panel title={`${brand === "assignx" ? "AssignX" : "Dolancer"} funnel`} sub="Step counts, drop-off %, and median progression time" flush>
           <QueueTable
             rows={data?.funnel}
@@ -120,7 +120,7 @@ export default function AnalyticsPage() {
       </Panel>
 
       <Panel title="External analytics properties" sub="Links out to third-party analytics dashboards (session recordings are never embedded in AdminX)">
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {(data?.externalDashboards ?? []).map((ext) => {
             const safeUrl = safeExternalHref(ext.url);
             return (

@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, RotateCcw, Search, ShieldAlert, ShieldBan, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -141,8 +142,9 @@ export default function BansPage() {
     onError: (err) => setActionError(toUserError(err, "Could not remove blacklist entry.")),
   });
 
-  const runWithReauth = (fn: () => void) => {
+  const runWithReauth = (closeOuterModal: () => void, fn: () => void) => {
     if (needsStepUpReauth()) {
+      closeOuterModal();
       setPendingAction(() => fn);
       setReauthOpen(true);
       return;
@@ -157,7 +159,9 @@ export default function BansPage() {
       sort: (r) => r.fullName,
       cell: (r) => (
         <div>
-          <p className="font-semibold text-pos-ink">{r.fullName}</p>
+          <Link to={`/people/${r.id}`} className="font-semibold text-pos-ink hover:text-pos-accent hover:underline">
+            {r.fullName}
+          </Link>
           <p className="text-xs text-pos-ink/60">
             {r.email} {r.doerProfile ? `(${r.doerProfile.doerCode})` : ""}
           </p>
@@ -340,7 +344,7 @@ export default function BansPage() {
       {tab === "users" ? (
         <>
           <Panel title="Find client or doer" sub="Search by name, email, phone, or doer code">
-            <div className="flex items-center gap-3">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
               <div className="relative flex-1">
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-pos-ink/45" />
                 <Input
@@ -448,14 +452,20 @@ export default function BansPage() {
               id="ban-action-form"
               onSubmit={(e) => {
                 e.preventDefault();
+                if (reason.trim().length < 5) {
+                  setActionError("Provide a reason of at least 5 characters.");
+                  return;
+                }
                 setActionError(null);
-                runWithReauth(() => {
-                  banMutation.mutate({
-                    userId: modalAction.user.id,
-                    action: modalAction.action,
-                    reason,
-                  });
-                });
+                const payload = {
+                  userId: modalAction.user.id,
+                  action: modalAction.action,
+                  reason,
+                };
+                runWithReauth(
+                  () => setModalAction(null),
+                  () => banMutation.mutate(payload),
+                );
               }}
               className="space-y-4"
             >
@@ -519,8 +529,19 @@ export default function BansPage() {
             id="add-bl-form"
             onSubmit={(e) => {
               e.preventDefault();
+              if (blIdentifier.trim().length < 4) {
+                setActionError("Enter a valid identifier before hashing (minimum 4 characters).");
+                return;
+              }
+              if (blReason.trim().length < 5) {
+                setActionError("Provide a reason of at least 5 characters.");
+                return;
+              }
               setActionError(null);
-              runWithReauth(() => addBlMutation.mutate());
+              runWithReauth(
+                () => setAddBlOpen(false),
+                () => addBlMutation.mutate(),
+              );
             }}
             className="space-y-4"
           >
@@ -590,8 +611,16 @@ export default function BansPage() {
               id="remove-bl-form"
               onSubmit={(e) => {
                 e.preventDefault();
+                if (removeBlReason.trim().length < 5) {
+                  setActionError("Provide a reason of at least 5 characters.");
+                  return;
+                }
                 setActionError(null);
-                runWithReauth(() => removeBlMutation.mutate(removeBlTarget.id));
+                const targetId = removeBlTarget.id;
+                runWithReauth(
+                  () => setRemoveBlTarget(null),
+                  () => removeBlMutation.mutate(targetId),
+                );
               }}
               className="space-y-4"
             >

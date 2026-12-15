@@ -17,12 +17,14 @@ import { fetchManualPnlEntries, fetchPnlReport, updateManualPnl } from "@/api/ad
 import { ErrorState, Money, Note, PageHeader, Panel, Segmented, StatTile } from "@/components/admin/kit";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
+import { Dialog, DialogContent } from "@/components/ui/overlay";
 import { Select } from "@/components/ui/select";
 import { QueueTable, type Column } from "@/components/admin/QueueTable";
 import { DAY, getMonthKey, toIstIsoDate } from "@/lib/datetime";
 import { formatInr, formatInrShort, marginPctValue, minorToMajorString, parseMajorToMinor } from "@/lib/money";
 import { toUserError } from "@/lib/user-error";
-import { useOperator } from "@/providers/session";
+import { useOperator, useSession } from "@/providers/session";
+import { ReauthDialog } from "@/features/shell/ReauthDialog";
 import type { PnlBreakdownRow, PnlGroupBy, PnlPreset } from "@/types/domain";
 
 function presetDates(preset: PnlPreset): { from: string; to: string } {
@@ -46,6 +48,7 @@ function presetDates(preset: PnlPreset): { from: string; to: string } {
 
 export default function PnlPage() {
   const operator = useOperator();
+  const { needsStepUpReauth } = useSession();
   const queryClient = useQueryClient();
 
   const initial = presetDates("quarter");
@@ -59,10 +62,15 @@ export default function PnlPage() {
   const [opexInput, setOpexInput] = useState("42000");
   const [costReason, setCostReason] = useState("");
   const [costError, setCostError] = useState<string | null>(null);
+  const [confirmCostOpen, setConfirmCostOpen] = useState(false);
+  const [reauthOpen, setReauthOpen] = useState(false);
+
+  const invalidDateRange = Boolean(from && to && from > to);
 
   const pnlQuery = useQuery({
     queryKey: ["admin", "pnl", { from, to, groupBy }],
     queryFn: () => fetchPnlReport({ from, to, groupBy }),
+    enabled: !invalidDateRange,
   });
 
   const manualEntriesQuery = useQuery({
@@ -74,15 +82,15 @@ export default function PnlPage() {
     mutationFn: () => {
       const salaries = parseMajorToMinor(salariesInput);
       const opex = parseMajorToMinor(opexInput);
-      if (salaries === null || opex === null) {
-        throw new Error("Enter valid INR amounts.");
+      if (salaries === null || opex === null || salaries < 0 || opex < 0) {
+        throw new Error("Enter valid non-negative INR amounts.");
       }
       return updateManualPnl(
         {
           period: costPeriod,
           salariesInrMinor: salaries,
           otherOpexInrMinor: opex,
-          reason: costReason.trim() || "Manual P&L operating cost update",
+          reason: costReason.trim(),
         },
         operator.id,
       );
@@ -92,10 +100,39 @@ export default function PnlPage() {
       void queryClient.invalidateQueries({ queryKey: ["admin", "audit"] });
       setCostError(null);
       setCostReason("");
+      setConfirmCostOpen(false);
       toast.success(`Saved salaries and opex for ${costPeriod}.`);
     },
-    onError: (err) => setCostError(toUserError(err, "Could not update manual operating costs.")),
+    onError: (err) => {
+      setConfirmCostOpen(false);
+      setCostError(toUserError(err, "Could not update manual operating costs."));
+    },
   });
+
+  const handleCostSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const salaries = parseMajorToMinor(salariesInput);
+    const opex = parseMajorToMinor(opexInput);
+    if (salaries === null || opex === null || salaries < 0 || opex < 0) {
+      setCostError("Enter valid non-negative INR amounts.");
+      return;
+    }
+    if (costReason.trim().length < 3) {
+      setCostError("Enter a short audit reason (at least 3 characters).");
+      return;
+    }
+    setCostError(null);
+    setConfirmCostOpen(true);
+  };
+
+  const confirmAndSaveCosts = () => {
+    if (needsStepUpReauth()) {
+      setConfirmCostOpen(false);
+      setReauthOpen(true);
+      return;
+    }
+    saveCostsMutation.mutate();
+  };
 
   const onPresetChange = (next: PnlPreset) => {
     setPreset(next);
@@ -186,7 +223,7 @@ export default function PnlPage() {
       />
 
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-pos-line bg-pos-surface px-4 py-3">
-        <div className="flex items-center gap-3 text-sm">
+        <div className="flex flex-wrap items-center gap-3 text-sm">
           <span className="font-medium text-pos-ink/70">Period range:</span>
           <Input
             type="date"
@@ -209,6 +246,11 @@ export default function PnlPage() {
             }}
             className="w-40"
           />
+          {invalidDateRange ? (
+            <span role="alert" className="text-xs font-medium text-danger-ink">
+              Start date must be on or before end date.
+            </span>
+          ) : null}
         </div>
         <span className="text-xs text-pos-ink/60">Reporting currency: INR only</span>
       </div>
@@ -217,7 +259,7 @@ export default function PnlPage() {
         <strong>Notes:</strong> Revenue split is 33% supervisor, 33% doer pool, 34% AssignX on the full quote (superseding PRD 2.4 tiered cuts and salaried supervisors). Fixed Salaries cover QQD, Support, and fixed staff only. Currency breakdown is hidden until multiple currencies exist in period data.
       </Note>
 
-      <div className="grid grid-cols-4 gap-3.5">
+      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
         <StatTile
           label="Net revenue"
           tone="ink"
@@ -249,7 +291,7 @@ export default function PnlPage() {
       </div>
 
       {/* Statement + Manual Fixed Costs Form */}
-      <div className="grid grid-cols-[1.2fr_0.8fr] gap-5">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1.2fr_0.8fr]">
         <Panel title="Profit and loss statement" sub="All values in INR minor units reconciled against project ledger" flush>
           {pnlQuery.isLoading ? (
             <div className="p-5"><div className="skeleton h-64 w-full" /></div>
@@ -282,13 +324,7 @@ export default function PnlPage() {
           title="Fixed staff salaries and operating costs"
           sub="Manual entry per month (QQD, Support, and platform opex; audited on save)"
         >
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              saveCostsMutation.mutate();
-            }}
-            className="space-y-4"
-          >
+          <form onSubmit={handleCostSubmit} className="space-y-4">
             <Field label="Month (YYYY-MM)" required>
               {() => (
                 <Select
@@ -320,13 +356,16 @@ export default function PnlPage() {
                 <Input id={id} value={opexInput} onChange={(e) => setOpexInput(e.target.value)} className="tabular" />
               )}
             </Field>
-            <Field label="Audit note" error={costError}>
-              {({ id }) => (
+            <Field label="Audit note" required error={costError}>
+              {({ id, describedBy, invalid }) => (
                 <Input
                   id={id}
-                  placeholder="Optional note for monthly cost adjustment"
+                  required
+                  placeholder="Required audit reason for monthly cost adjustment"
                   value={costReason}
                   onChange={(e) => setCostReason(e.target.value)}
+                  aria-describedby={describedBy}
+                  aria-invalid={invalid}
                 />
               )}
             </Field>
@@ -338,7 +377,7 @@ export default function PnlPage() {
       </div>
 
       {/* Charts */}
-      <div className="grid grid-cols-2 gap-5">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <Panel title="Margin trend by month" sub="Net revenue vs gross and net margin (INR)">
           <div className="h-64 w-full">
             <ResponsiveContainer width="100%" height="100%">
@@ -407,6 +446,34 @@ export default function PnlPage() {
           empty={{ title: "No captured projects in this period" }}
         />
       </Panel>
+      <Dialog open={confirmCostOpen} onOpenChange={setConfirmCostOpen}>
+        <DialogContent
+          title={`Confirm fixed costs for ${costPeriod}`}
+          description="Effect: updates Net margin on company P&L and writes a permanent audit log entry."
+          footer={
+            <>
+              <Button variant="outline" onClick={() => setConfirmCostOpen(false)}>
+                Cancel
+              </Button>
+              <Button variant="primary" onClick={confirmAndSaveCosts} loading={saveCostsMutation.isPending}>
+                Confirm and save
+              </Button>
+            </>
+          }
+        >
+          <p className="text-sm text-pos-ink/80">
+            Recording INR {salariesInput || "0"} in fixed staff salaries and INR {opexInput || "0"} in operating costs for{" "}
+            <strong>{costPeriod}</strong>.
+          </p>
+        </DialogContent>
+      </Dialog>
+
+      <ReauthDialog
+        open={reauthOpen}
+        onOpenChange={setReauthOpen}
+        actionLabel={`Save monthly fixed operating costs (${costPeriod})`}
+        onVerified={() => saveCostsMutation.mutate()}
+      />
     </div>
   );
 }

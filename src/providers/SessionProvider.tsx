@@ -136,19 +136,46 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     }
   }, [hydrateRestSession]);
 
-  // 15-minute idle lock listener
+  // 15-minute idle lock listener (resilient to background tab throttling / OS sleep)
   useEffect(() => {
     if (!operator || locked) return;
+    let lastActivityAt = Date.now();
     let timer = window.setTimeout(() => setLocked(true), IDLE_TIMEOUT_MS);
+
+    const checkExpiry = () => {
+      if (Date.now() - lastActivityAt >= IDLE_TIMEOUT_MS) {
+        setLocked(true);
+        return true;
+      }
+      return false;
+    };
+
     const resetTimer = () => {
+      lastActivityAt = Date.now();
       window.clearTimeout(timer);
       timer = window.setTimeout(() => setLocked(true), IDLE_TIMEOUT_MS);
     };
-    const events: Array<keyof WindowEventMap> = ["pointerdown", "keydown", "scroll", "focus"];
+
+    const onVisibilityOrFocus = () => {
+      if (!checkExpiry()) {
+        const remaining = Math.max(1000, IDLE_TIMEOUT_MS - (Date.now() - lastActivityAt));
+        window.clearTimeout(timer);
+        timer = window.setTimeout(() => setLocked(true), remaining);
+      }
+    };
+
+    const intervalId = window.setInterval(checkExpiry, 30_000);
+    const events: Array<keyof WindowEventMap> = ["pointerdown", "keydown", "scroll"];
     for (const ev of events) window.addEventListener(ev, resetTimer, { passive: true });
+    window.addEventListener("focus", onVisibilityOrFocus);
+    document.addEventListener("visibilitychange", onVisibilityOrFocus);
+
     return () => {
       window.clearTimeout(timer);
+      window.clearInterval(intervalId);
       for (const ev of events) window.removeEventListener(ev, resetTimer);
+      window.removeEventListener("focus", onVisibilityOrFocus);
+      document.removeEventListener("visibilitychange", onVisibilityOrFocus);
     };
   }, [operator, locked, setLocked]);
 

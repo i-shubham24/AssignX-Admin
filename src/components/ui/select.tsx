@@ -48,7 +48,7 @@ export function Select<T extends string>({
           aria-describedby={describedBy}
           aria-label={ariaLabel}
           className={cn(
-            "flex items-center justify-between gap-2 border border-pos-line bg-pos-surface text-left text-[13px] font-medium text-pos-ink transition-colors hover:border-sky/60 focus-visible:border-pos-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky/30 disabled:cursor-not-allowed disabled:opacity-55",
+            "flex cursor-pointer items-center justify-between gap-2 border border-pos-line bg-pos-surface text-left text-[13px] font-medium text-pos-ink transition-colors hover:border-sky/60 focus-visible:border-pos-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky/30 disabled:cursor-not-allowed disabled:opacity-55",
             variant === "pill"
               ? "h-9 rounded-full px-3.5"
               : variant === "sm"
@@ -95,7 +95,7 @@ export function Select<T extends string>({
                     }
                   }}
                   className={cn(
-                    "flex w-full items-center justify-between gap-2 rounded-[8px] px-2.5 py-2 text-left text-[13px] outline-none transition-colors hover:bg-pos-muted focus-visible:bg-pos-muted disabled:cursor-not-allowed disabled:opacity-50",
+                    "flex w-full cursor-pointer items-center justify-between gap-2 rounded-[8px] px-2.5 py-2 text-left text-[13px] outline-none transition-colors hover:bg-pos-muted focus-visible:bg-pos-muted disabled:cursor-not-allowed disabled:opacity-50",
                     selected && "bg-pos-tint font-semibold text-pos-accent",
                   )}
                 >

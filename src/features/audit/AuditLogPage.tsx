@@ -366,7 +366,7 @@ export default function AuditLogPage() {
         >
           {selected ? (
             <div className="space-y-4 text-sm">
-              <div className="grid grid-cols-3 gap-3 rounded-[12px] bg-pos-muted p-3.5">
+              <div className="grid grid-cols-1 gap-3 rounded-[12px] bg-pos-muted p-3.5 sm:grid-cols-3">
                 <div>
                   <p className="text-[11px] font-semibold uppercase text-pos-ink/55">Action</p>
                   <p className="mt-0.5 font-semibold text-pos-ink">{selected.action}</p>
@@ -390,7 +390,7 @@ export default function AuditLogPage() {
                 </div>
               ) : null}
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                 <div>
                   <p className="mb-1 text-xs font-semibold text-pos-ink/60">Before</p>
                   <pre className="max-h-60 overflow-auto rounded-[10px] bg-pos-muted p-3 font-mono text-xs text-pos-ink">

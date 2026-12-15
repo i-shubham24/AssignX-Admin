@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { BookOpen, Lock, Search } from "lucide-react";
-import { fetchLedgerProjects } from "@/api/admin";
+import { fetchConfigs, fetchLedgerProjects } from "@/api/admin";
 import { Money, Note, PageHeader, Panel } from "@/components/admin/kit";
 import { CategoryBadge, Code, StatusPill, UrgencyPill } from "@/components/admin/pills";
 import { QueueTable, type Column } from "@/components/admin/QueueTable";
@@ -11,16 +11,11 @@ import { Input } from "@/components/ui/field";
 import { Select } from "@/components/ui/select";
 import { DEFAULT_CATEGORIES, PROJECT_STATUS_META, PROJECT_STATUS_ORDER } from "@/lib/config";
 import { formatIstDate, formatRelative } from "@/lib/datetime";
-import type { ProjectLedgerRow, ProjectStatus } from "@/types/domain";
+import type { CategoryConfig, ProjectLedgerRow, ProjectStatus } from "@/types/domain";
 
 const STATUS_OPTIONS: { value: ProjectStatus | "ALL"; label: string }[] = [
   { value: "ALL", label: "All statuses" },
   ...PROJECT_STATUS_ORDER.map((s) => ({ value: s, label: PROJECT_STATUS_META[s].label })),
-];
-
-const CATEGORY_OPTIONS: { value: string; label: string }[] = [
-  { value: "ALL", label: "All categories" },
-  ...DEFAULT_CATEGORIES.map((c) => ({ value: c.slug, label: c.label })),
 ];
 
 export default function LedgerPage() {
@@ -35,6 +30,19 @@ export default function LedgerPage() {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [page, setPage] = useState(1);
+
+  const configsQuery = useQuery({
+    queryKey: ["admin", "config"],
+    queryFn: fetchConfigs,
+    staleTime: 60_000,
+  });
+
+  const categoryOptions = useMemo(() => {
+    const liveCats = (configsQuery.data?.find((c) => c.key === "categories")?.value as CategoryConfig[] | undefined) ?? DEFAULT_CATEGORIES;
+    return [{ value: "ALL", label: "All categories" }, ...liveCats.map((c) => ({ value: c.slug, label: c.label }))];
+  }, [configsQuery.data]);
+
+  const invalidDateRange = Boolean(from && to && from > to);
 
   useEffect(() => {
     const nextStatus = searchParams.get("status");
@@ -217,7 +225,7 @@ export default function LedgerPage() {
                 setCategory(v);
                 setPage(1);
               }}
-              options={CATEGORY_OPTIONS}
+              options={categoryOptions}
             />
           </div>
           <div className="min-w-0">
@@ -243,7 +251,11 @@ export default function LedgerPage() {
             />
           </div>
           <div className="flex items-center sm:col-span-2">
-            {q || status !== "ALL" || category !== "ALL" || from || to ? (
+            {invalidDateRange ? (
+              <span role="alert" className="text-xs font-medium text-danger-ink">
+                Created from date cannot be after Created to date.
+              </span>
+            ) : q || status !== "ALL" || category !== "ALL" || from || to ? (
               <Button
                 type="button"
                 size="sm"

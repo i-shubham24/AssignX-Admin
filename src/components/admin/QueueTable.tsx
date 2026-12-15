@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowDown, ArrowUp } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { EmptyState, ErrorState, SkeletonRows } from "./kit";
 
@@ -83,10 +83,21 @@ export function QueueTable<T>({
                       onClick={() =>
                         setSort((s) => (s?.key === c.key ? (s.dir === 1 ? { key: c.key, dir: -1 } : null) : { key: c.key, dir: 1 }))
                       }
-                      className={cn("inline-flex items-center gap-1 text-white/90 hover:text-white", active && "text-mint")}
+                      className={cn(
+                        "group inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 -mx-1.5 text-white/90 transition-colors hover:bg-white/12 hover:text-white",
+                        active && "text-mint",
+                      )}
                     >
                       {c.header}
-                      {active ? sort?.dir === 1 ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" /> : null}
+                      {active ? (
+                        sort?.dir === 1 ? (
+                          <ArrowUp className="h-3 w-3 shrink-0" />
+                        ) : (
+                          <ArrowDown className="h-3 w-3 shrink-0" />
+                        )
+                      ) : (
+                        <ArrowUpDown className="h-3 w-3 shrink-0 opacity-45 transition-opacity group-hover:opacity-90" />
+                      )}
                     </button>
                   ) : (
                     c.header
