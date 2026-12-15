@@ -1,0 +1,304 @@
+import type {
+  CategoryConfig,
+  CategorySlug,
+  DoerLevelRule,
+  ProjectStatus,
+  QueueKey,
+  SlaTargetConfig,
+  StaffRole,
+  Urgency,
+  UrgencyTierConfig,
+  UserRole,
+} from "@/types/domain";
+import { HOUR, MINUTE } from "./datetime";
+
+export type Tone = "neutral" | "info" | "success" | "warning" | "danger" | "violet" | "primary";
+
+export const PROJECT_STATUS_ORDER: readonly ProjectStatus[] = [
+  "awaiting_quote",
+  "awaiting_payment",
+  "in_progress",
+  "in_review",
+  "delivered",
+  "completed",
+  "cancelled",
+] as const;
+
+export const PROJECT_STATUS_META: Record<ProjectStatus, { label: string; tone: Tone }> = {
+  awaiting_quote: { label: "Awaiting quote", tone: "warning" },
+  awaiting_payment: { label: "Awaiting payment", tone: "info" },
+  in_progress: { label: "In progress", tone: "primary" },
+  in_review: { label: "In review", tone: "violet" },
+  delivered: { label: "Delivered", tone: "info" },
+  completed: { label: "Completed", tone: "success" },
+  cancelled: { label: "Cancelled", tone: "neutral" },
+};
+
+export const URGENCY_META: Record<Urgency, { label: string; tone: Tone; rank: number }> = {
+  urgent: { label: "Urgent", tone: "danger", rank: 0 },
+  express: { label: "Express", tone: "warning", rank: 1 },
+  standard: { label: "Standard", tone: "neutral", rank: 2 },
+};
+
+export const ROLE_META: Record<UserRole, { label: string; short: string; tone: Tone }> = {
+  FOUNDER: { label: "Founder", short: "Founder", tone: "primary" },
+  ADMIN: { label: "Admin", short: "Admin", tone: "violet" },
+  QQD: { label: "QQD", short: "QQD", tone: "success" },
+  SUPERVISOR: { label: "Supervisor", short: "Supervisor", tone: "info" },
+  SUPPORT: { label: "Support", short: "Support", tone: "warning" },
+  DOER: { label: "Doer", short: "Doer", tone: "neutral" },
+  CLIENT: { label: "Client", short: "Client", tone: "neutral" },
+};
+
+export const STAFF_ROLES: readonly StaffRole[] = ["FOUNDER", "ADMIN", "QQD", "SUPERVISOR", "SUPPORT"] as const;
+
+export const QUEUE_META: Record<QueueKey, { label: string; defaultTargetMinutes: number; defaultEscalateTo: string }> = {
+  quote: { label: "Quote queue", defaultTargetMinutes: 30, defaultEscalateTo: "QQD lead (45 min)" },
+  assignment: { label: "Supervisor assignment", defaultTargetMinutes: 15, defaultEscalateTo: "QQD lead (30 min)" },
+  sourcing: { label: "Doer sourcing", defaultTargetMinutes: 120, defaultEscalateTo: "Open pool, then supervisor" },
+  active: { label: "Active work", defaultTargetMinutes: 2880, defaultEscalateTo: "Support on flag / 48h stale" },
+  qc: { label: "Quality check", defaultTargetMinutes: 240, defaultEscalateTo: "QQD (8 h)" },
+  disbursement: { label: "Disbursement", defaultTargetMinutes: 1440, defaultEscalateTo: "QQD lead (24 h)" },
+  held_messages: { label: "Held messages", defaultTargetMinutes: 15, defaultEscalateTo: "QQD / Support (30 min alert)" },
+  support: { label: "Support tickets", defaultTargetMinutes: 120, defaultEscalateTo: "QQD on breach" },
+};
+
+export const DEFAULT_REVENUE_SPLIT = {
+  supervisorPct: 33,
+  doerPct: 33,
+  platformPct: 34,
+} as const;
+
+export const DEFAULT_TDS_CONFIG = {
+  section: "194J",
+  ratePct: 10,
+  thresholdInrPaise: 50_000_00,
+} as const;
+
+export const DEFAULT_RESERVE_CONFIG = {
+  pct: 10,
+  holdDays: 90,
+} as const;
+
+export const DEFAULT_REFERRAL_CONFIG = {
+  clientCreditInrPaise: 500_00,
+  doerBonusInrPaise: 150_00,
+  doerBonusMinInrPaise: 100_00,
+  doerBonusMaxInrPaise: 200_00,
+} as const;
+
+export const DEFAULT_CREDIT_CAP_PCT = 30;
+
+export const DEFAULT_DOER_LEVELS: DoerLevelRule[] = [
+  { level: 1, minProjects: 0, minRating: null, legacyPrdCutPct: 35 },
+  { level: 2, minProjects: 10, minRating: 4.0, legacyPrdCutPct: 45 },
+  { level: 3, minProjects: 30, minRating: 4.0, legacyPrdCutPct: 55 },
+];
+
+export const DEFAULT_URGENCY_TIERS: UrgencyTierConfig[] = [
+  { tier: "standard", label: "Standard", clientDescription: "Our usual pace", guidance: "Base internal rate reference" },
+  { tier: "express", label: "Express", clientDescription: "Prioritised, faster turnaround", guidance: "Apply coordinator uplift (+15% to +25%)" },
+  { tier: "urgent", label: "Urgent", clientDescription: "Top of the queue, fastest possible", guidance: "Apply priority uplift (+35% to +50%)" },
+];
+
+export const DEFAULT_SLA_TARGETS: SlaTargetConfig[] = [
+  { queue: "quote", label: "QQD quote queue", targetMinutes: 30, escalateAfterMinutes: 45, escalateTo: "QQD lead" },
+  { queue: "assignment", label: "QQD assignment queue", targetMinutes: 15, escalateAfterMinutes: 30, escalateTo: "QQD lead" },
+  { queue: "sourcing", label: "Supervisor sourcing queue", targetMinutes: 120, escalateAfterMinutes: 120, escalateTo: "Open pool, then supervisor executes" },
+  { queue: "active", label: "Supervisor active queue", targetMinutes: 2880, escalateAfterMinutes: 2880, escalateTo: "Support on flag / 48h stale check" },
+  { queue: "qc", label: "Supervisor QC queue", targetMinutes: 240, escalateAfterMinutes: 480, escalateTo: "QQD lead" },
+  { queue: "disbursement", label: "QQD disbursement queue", targetMinutes: 1440, escalateAfterMinutes: 1440, escalateTo: "QQD lead" },
+  { queue: "held_messages", label: "Held message moderation", targetMinutes: 15, escalateAfterMinutes: 30, escalateTo: "QQD on-duty" },
+  { queue: "support", label: "Support high priority", targetMinutes: 120, escalateAfterMinutes: 1440, escalateTo: "QQD lead" },
+];
+
+export const DEFAULT_CATEGORIES: CategoryConfig[] = [
+  {
+    slug: "writing-content",
+    label: "Writing & Content",
+    shortLabel: "Writing",
+    expertLabel: "Writing Expert",
+    covers: "Articles, blog posts, copywriting, scripts, ghostwriting, proofreading, editing, technical writing, product descriptions",
+    active: true,
+    questions: [
+      { key: "writing_kind", label: "What kind of writing", type: "select", required: true, options: ["Blog or article", "Website copy", "Ad or sales copy", "Script", "Ghostwriting", "Product descriptions", "Technical documentation", "Editing or proofreading", "Other"] },
+      { key: "word_count", label: "Approximate word count", type: "number", required: false },
+      { key: "audience", label: "Who is the audience", type: "text", required: true },
+      { key: "tone", label: "Tone", type: "select", required: true, options: ["Formal", "Conversational", "Technical", "Persuasive", "Playful", "Not sure"] },
+      { key: "brand_voice", label: "Do you have a brand voice guide", type: "yes_no_upload", required: false },
+      { key: "seo_targets", label: "Keywords or SEO targets", type: "text", required: false },
+      { key: "output_format", label: "Do you need this in a specific format", type: "select", required: false, options: ["Google Doc", "Word", "Markdown", "Direct to CMS", "Not fussed"] },
+    ],
+  },
+  {
+    slug: "design",
+    label: "Design",
+    shortLabel: "Design",
+    expertLabel: "Design Expert",
+    covers: "Logos, brand identity, graphics, UI and UX design, print, packaging, presentations, illustration",
+    active: true,
+    questions: [
+      { key: "design_kind", label: "What are we designing", type: "select", required: true, options: ["Logo", "Full brand identity", "Social media graphics", "Website or app UI", "Print material", "Packaging", "Presentation", "Illustration", "Other"] },
+      { key: "deliverable_count", label: "How many deliverables", type: "number", required: true },
+      { key: "dimensions", label: "Dimensions or format needed", type: "text", required: false },
+      { key: "brand_assets", label: "Do you have brand assets", type: "select", required: true, options: ["Full brand guide", "Logo only", "Colours only", "Nothing yet"] },
+      { key: "style_refs", label: "Any styles or references you like", type: "text", required: false },
+      { key: "editable_sources", label: "Do you need editable source files", type: "yes_no", required: true, options: ["Yes", "No", "Not sure"] },
+      { key: "output_formats", label: "Output formats required", type: "multi_select", required: false, options: ["PNG", "JPG", "SVG", "PDF", "Figma", "AI", "PSD", "Not sure"] },
+    ],
+  },
+  {
+    slug: "creative-media",
+    label: "Creative & Media",
+    shortLabel: "Media",
+    expertLabel: "Media Expert",
+    covers: "Video editing, motion graphics, audio production, podcast editing, photo retouching, social media assets",
+    active: true,
+    questions: [
+      { key: "media_kind", label: "What kind of media work", type: "select", required: true, options: ["Video editing", "Motion graphics", "Audio or podcast editing", "Photo retouching", "Social media video", "Subtitles", "Other"] },
+      { key: "raw_footage", label: "Do you have the raw footage or audio", type: "yes_no_upload", required: true },
+      { key: "final_length", label: "Approximate final length", type: "text", required: false },
+      { key: "aspect_ratio", label: "Aspect ratio or platform", type: "multi_select", required: false, options: ["16:9", "9:16", "1:1", "YouTube", "Instagram", "TikTok", "LinkedIn", "Other"] },
+      { key: "stock_sourcing", label: "Do you need music or stock footage sourced", type: "yes_no", required: true, options: ["Yes", "No", "Not sure"] },
+      { key: "reference_videos", label: "Any reference videos", type: "text", required: false },
+    ],
+  },
+  {
+    slug: "it-software",
+    label: "IT & Software",
+    shortLabel: "Software",
+    expertLabel: "Development Expert",
+    covers: "Web development, mobile apps, scripts, APIs, integrations, bug fixing, QA, DevOps, database work",
+    active: true,
+    questions: [
+      { key: "software_kind", label: "What kind of work", type: "select", required: true, options: ["New website", "New app", "New feature", "Bug fix", "Integration", "Script or automation", "Database work", "QA and testing", "Other"] },
+      { key: "existing_codebase", label: "Is there an existing codebase", type: "yes_no", required: true, options: ["Yes", "No"] },
+      { key: "tech_stack", label: "Tech stack if known", type: "text", required: false },
+      { key: "repo_link", label: "Repository or documentation link", type: "url", required: false },
+      { key: "system_access", label: "Will access to your systems be required", type: "yes_no", required: true, options: ["Yes", "No", "Not sure"] },
+      { key: "deployment", label: "Where should this be deployed", type: "text", required: false },
+    ],
+  },
+  {
+    slug: "ai-agents-automations",
+    label: "AI Agents & Automations",
+    shortLabel: "AI & Auto",
+    expertLabel: "Automation Expert",
+    covers: "Chatbots, custom agents, workflow automation, integrations, AI content pipelines, prompt systems, data processing",
+    active: true,
+    questions: [
+      { key: "automation_goal", label: "What do you want automated or built", type: "textarea", required: true },
+      { key: "connected_tools", label: "What tools does this need to connect to", type: "text", required: false },
+      { key: "api_access", label: "Do you have accounts and API access for those tools", type: "yes_no", required: true, options: ["Yes", "No", "Not sure"] },
+      { key: "run_frequency", label: "Roughly how often will this run", type: "select", required: false, options: ["Continuously", "Daily", "Weekly", "On demand", "Not sure"] },
+      { key: "maintainer", label: "Who will use or maintain it", type: "select", required: false, options: ["Just me", "My team", "Our customers", "Not sure"] },
+      { key: "handover_docs", label: "Do you need documentation or handover training", type: "yes_no", required: false, options: ["Yes", "No"] },
+    ],
+  },
+  {
+    slug: "marketing",
+    label: "Marketing",
+    shortLabel: "Marketing",
+    expertLabel: "Marketing Expert",
+    covers: "SEO, paid advertising, social media management, email marketing, content strategy, brand strategy, influencer marketing",
+    active: true,
+    questions: [
+      { key: "marketing_scope", label: "What do you need help with", type: "multi_select", required: true, options: ["SEO", "Paid advertising", "Social media", "Email marketing", "Content strategy", "Brand strategy", "Influencer marketing", "Other"] },
+      { key: "marketing_goal", label: "What is the goal", type: "select", required: true, options: ["More traffic", "More leads", "More sales", "Brand awareness", "Launch a product", "Other"] },
+      { key: "brand_url", label: "Website or brand link", type: "url", required: false },
+      { key: "target_audience", label: "Who are you trying to reach", type: "text", required: true },
+      { key: "engagement_type", label: "Is this a one-off or ongoing", type: "select", required: true, options: ["One-off", "Ongoing", "Not sure"] },
+      { key: "existing_analytics", label: "Do you have existing analytics or ad accounts", type: "yes_no", required: false, options: ["Yes", "No"] },
+      { key: "competitors", label: "Any competitors we should look at", type: "text", required: false },
+    ],
+  },
+  {
+    slug: "research-business",
+    label: "Research & Business",
+    shortLabel: "Research",
+    expertLabel: "Research Expert",
+    covers: "Market research, competitor analysis, business plans, financial models, data analysis, reports, pitch decks",
+    active: true,
+    questions: [
+      { key: "research_kind", label: "What kind of work", type: "select", required: true, options: ["Market research", "Competitor analysis", "Business plan", "Financial model", "Data analysis", "Pitch deck", "Report", "Other"] },
+      { key: "decision_context", label: "What decision will this inform", type: "text", required: true },
+      { key: "industry", label: "Industry or market", type: "text", required: true },
+      { key: "geo_scope", label: "Geographic scope", type: "text", required: false },
+      { key: "output_format", label: "Output format", type: "select", required: true, options: ["Report", "Presentation", "Spreadsheet", "Written summary", "Other"] },
+      { key: "existing_data", label: "Do you have existing data to work from", type: "yes_no_upload", required: false },
+    ],
+  },
+  {
+    slug: "something-else",
+    label: "Something Else",
+    shortLabel: "Other",
+    expertLabel: "Expert",
+    covers: "Catch-all. Free description plus attachments. Coordinator categorises internally.",
+    active: true,
+    questions: [
+      { key: "tell_us_everything", label: "Tell us everything", type: "textarea", required: true, helpText: "The more detail you give, the more accurate your quote will be (min 50 characters)." },
+      { key: "supporting_files", label: "Files that help explain it", type: "upload", required: false },
+    ],
+  },
+];
+
+const BACKEND_CATEGORY_MAP: Record<string, CategorySlug> = {
+  CONTENT_WRITING: "writing-content",
+  writing_content: "writing-content",
+  "writing-content": "writing-content",
+  UI_UX_DESIGN: "design",
+  GRAPHIC_DESIGN: "design",
+  design: "design",
+  VIDEO_EDITING: "creative-media",
+  "creative-media": "creative-media",
+  WEBSITE_DEVELOPMENT: "it-software",
+  MOBILE_APP_DEVELOPMENT: "it-software",
+  "it-software": "it-software",
+  AI_AUTOMATION: "ai-agents-automations",
+  "ai-agents-automations": "ai-agents-automations",
+  DIGITAL_MARKETING: "marketing",
+  marketing: "marketing",
+  RESEARCH_BUSINESS: "research-business",
+  "research-business": "research-business",
+  OTHER: "something-else",
+  "something-else": "something-else",
+};
+
+export function normalizeCategorySlug(raw: unknown): CategorySlug {
+  if (typeof raw !== "string") return "something-else";
+  const trimmed = raw.trim();
+  if (trimmed in BACKEND_CATEGORY_MAP) return BACKEND_CATEGORY_MAP[trimmed]!;
+  const lower = trimmed.toLowerCase();
+  if (lower in BACKEND_CATEGORY_MAP) return BACKEND_CATEGORY_MAP[lower]!;
+  return trimmed || "something-else";
+}
+
+export function normalizeProjectStatus(raw: unknown): ProjectStatus {
+  if (typeof raw !== "string") return "awaiting_quote";
+  const lower = raw.trim().toLowerCase();
+  if (lower === "under_review" || lower === "draft") return "awaiting_quote";
+  if (lower === "revision_requested") return "in_progress";
+  if (
+    lower === "awaiting_quote" ||
+    lower === "awaiting_payment" ||
+    lower === "in_progress" ||
+    lower === "in_review" ||
+    lower === "delivered" ||
+    lower === "completed" ||
+    lower === "cancelled"
+  ) {
+    return lower;
+  }
+  return "awaiting_quote";
+}
+
+export const SLA_WINDOWS_MS: Record<QueueKey, { target: number; escalate: number }> = {
+  quote: { target: 30 * MINUTE, escalate: 45 * MINUTE },
+  assignment: { target: 15 * MINUTE, escalate: 30 * MINUTE },
+  sourcing: { target: 2 * HOUR, escalate: 4 * HOUR },
+  active: { target: 48 * HOUR, escalate: 72 * HOUR },
+  qc: { target: 4 * HOUR, escalate: 8 * HOUR },
+  disbursement: { target: 24 * HOUR, escalate: 36 * HOUR },
+  held_messages: { target: 15 * MINUTE, escalate: 30 * MINUTE },
+  support: { target: 2 * HOUR, escalate: 24 * HOUR },
+};

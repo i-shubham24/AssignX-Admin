@@ -1,0 +1,168 @@
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    color-scheme: light;
+    overflow-x: clip;
+  }
+
+  body {
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: var(--text-base);
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    overflow-x: clip;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-weight: 600;
+    line-height: 1.2;
+    letter-spacing: -0.025em;
+  }
+
+  ::selection {
+    background: var(--color-mint);
+    color: #141416;
+  }
+
+  *:focus-visible {
+    outline: 2px solid var(--color-sky);
+    outline-offset: 2px;
+  }
+
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: rgb(var(--pos-accent) / 0.28);
+    border-radius: 9999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: rgb(var(--pos-accent) / 0.45);
+  }
+
+  [hidden] {
+    display: none !important;
+  }
+}
+
+@layer components {
+  .pos-root {
+    background: rgb(var(--pos-surface));
+    color: rgb(var(--pos-ink));
+  }
+
+  .pos-header {
+    background: linear-gradient(90deg, #edf3fd 0%, #f3f8fb 55%, #eaf8f0 100%);
+    border-color: rgb(var(--pos-line));
+  }
+
+  .dark .pos-header {
+    background: linear-gradient(90deg, #1d2430 0%, #1e1f24 55%, #1b2621 100%);
+  }
+
+  .pos-card {
+    background: rgb(var(--pos-surface));
+    border-radius: 14px;
+    box-shadow:
+      0 0 0 1px rgb(var(--pos-accent) / 0.1),
+      0 10px 30px -14px rgb(var(--pos-accent) / 0.24);
+  }
+
+  .dark .pos-card {
+    box-shadow:
+      0 0 0 1px rgb(255 255 255 / 0.07),
+      0 14px 34px -18px rgb(0 0 0 / 0.8);
+  }
+
+  /* SynTax POS dark rounded table header bar */
+  .pos-table thead th {
+    background: rgb(var(--pos-head));
+    color: #ffffff;
+    font-weight: 500;
+  }
+  .pos-table thead th:first-child {
+    border-top-left-radius: 6px;
+    border-bottom-left-radius: 6px;
+  }
+  .pos-table thead th:last-child {
+    border-top-right-radius: 6px;
+    border-bottom-right-radius: 6px;
+  }
+
+  .pixel-field {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    overflow: hidden;
+  }
+
+  .skeleton {
+    position: relative;
+    overflow: hidden;
+    background: var(--color-subtle);
+    border-radius: var(--radius-sm);
+  }
+  .skeleton::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    transform: translateX(-100%);
+    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.5), transparent);
+    animation: skeleton-sweep 1.4s ease-in-out infinite;
+  }
+
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .ident {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@keyframes skeleton-sweep {
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 8px) scale(0.98);
+  }
+}
+
+@keyframes pulse-dot {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

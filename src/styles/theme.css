@@ -1,0 +1,172 @@
+/*
+ * AdminX Design Tokens (SynTax Control Tower palette + AssignX engineering tokens).
+ *
+ * Distinct cobalt/sky + mint accent so staff immediately distinguish AdminX from
+ * the Supervisor Portal (coral) and AssignX client app.
+ * Light mode uses crisp white cards on a subtle blue-tinted canvas with soft sky glows;
+ * dark mode shifts into obsidian charcoal surfaces under .dark.
+ */
+@theme {
+  /* Canvas and surfaces */
+  --color-canvas: #f5f7fa;
+  --color-surface: #ffffff;
+  --color-surface-2: #f8fafd;
+  --color-subtle: #edf2f8;
+  --color-muted: #e2e8f3;
+  --color-hover: #ecf4fd;
+
+  /* Ink */
+  --color-ink: #141416;
+  --color-ink-2: #24262b;
+  --color-ink-muted: #55565c;
+  --color-ink-3: #6c707a;
+  --color-inverse: #ffffff;
+
+  /* AdminX Accent: SynTax Sky / Cobalt + Mint */
+  --color-primary: #2f8ae0;
+  --color-primary-hover: #1f73c4;
+  --color-primary-light: #ecf4fd;
+  --color-primary-ink: #1b65b0;
+  --color-primary-from: #52b0f8;
+  --color-primary-to: #2f8ae0;
+
+  --color-mint: #5fe88a;
+  --color-mint-pale: #a8f2c0;
+  --color-mint-ink: #147a3a;
+  --color-sky: #52b0f8;
+  --color-sky-deep: #2f8ae0;
+  --color-sky-pale: #a9d6fb;
+
+  /* Lines */
+  --color-line: #cfd9e6;
+  --color-line-subtle: #eef3f9;
+  --color-line-card: #dee8f3;
+
+  /* Semantic status (never colour alone: every pill carries text) */
+  --color-success-bg: #eafaf0;
+  --color-success-ink: #147a3a;
+  --color-success-dot: #14a44d;
+  --color-warning-bg: #fffbeb;
+  --color-warning-ink: #b45309;
+  --color-warning-dot: #f59e0b;
+  --color-danger-bg: #fef2f2;
+  --color-danger-ink: #b91c1c;
+  --color-danger-dot: #ef4444;
+  --color-info-bg: #ecf4fd;
+  --color-info-ink: #1f73c4;
+  --color-info-dot: #52b0f8;
+  --color-neutral-bg: #f1f4f9;
+  --color-neutral-ink: #55565c;
+  --color-neutral-dot: #94a3b8;
+  --color-violet-bg: #f5f3ff;
+  --color-violet-ink: #6d28d9;
+  --color-violet-dot: #7c3aed;
+
+  /* SynTax POS RGB tokens (for tailwind opacity + .pos-card/.pos-header) */
+  --color-pos-surface: rgb(var(--pos-surface));
+  --color-pos-muted: rgb(var(--pos-muted));
+  --color-pos-tint: rgb(var(--pos-tint));
+  --color-pos-line: rgb(var(--pos-line));
+  --color-pos-accent: rgb(var(--pos-accent));
+  --color-pos-accent-deep: rgb(var(--pos-accent-deep));
+  --color-pos-ink: rgb(var(--pos-ink));
+  --color-pos-head: rgb(var(--pos-head));
+  --color-pos-green: rgb(var(--pos-green));
+  --color-pos-red: rgb(var(--pos-red));
+  --color-pos-grey: rgb(var(--pos-grey));
+
+  /* Shadows */
+  --shadow-soft-sm: 0 2px 6px rgba(20, 20, 22, 0.04), 0 1px 2px rgba(47, 138, 224, 0.05);
+  --shadow-soft-md: 0 10px 30px -14px rgba(47, 138, 224, 0.3), 0 2px 8px rgba(20, 20, 22, 0.05);
+  --shadow-soft-lg: 0 24px 60px -20px rgba(10, 20, 40, 0.32);
+
+  /* Typography */
+  --font-sans: "Outfit", "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Plus Jakarta Sans", "Outfit", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --text-2xs: 11px;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-base: 14px;
+  --text-md: 15px;
+  --text-lg: 16px;
+  --text-xl: 18px;
+  --text-2xl: 22px;
+  --text-3xl: 28px;
+
+  /* Radii */
+  --radius-xs: 6px;
+  --radius-sm: 8px;
+  --radius-md: 10px;
+  --radius-lg: 12px;
+  --radius-xl: 14px;
+  --radius-2xl: 18px;
+  --radius-3xl: 24px;
+
+  /* Spring easing */
+  --ease-spring: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+:root {
+  --pos-surface: 255 255 255;
+  --pos-muted: 245 247 250;
+  --pos-tint: 236 244 253;
+  --pos-line: 222 232 243;
+  --pos-accent: 47 138 224;
+  --pos-accent-deep: 31 115 196;
+  --pos-ink: 20 20 22;
+  --pos-head: 27 27 29;
+  --pos-green: 20 164 77;
+  --pos-red: 226 59 59;
+  --pos-grey: 150 152 160;
+}
+
+.dark {
+  color-scheme: dark;
+  --pos-surface: 30 30 33;
+  --pos-muted: 39 39 43;
+  --pos-tint: 30 42 58;
+  --pos-line: 52 56 64;
+  --pos-accent: 110 186 250;
+  --pos-accent-deep: 150 205 252;
+  --pos-ink: 236 236 240;
+  --pos-head: 46 46 51;
+  --pos-green: 95 232 138;
+  --pos-red: 255 118 118;
+  --pos-grey: 125 127 135;
+
+  --color-canvas: #141416;
+  --color-surface: #1e1e21;
+  --color-surface-2: #242428;
+  --color-subtle: #27272b;
+  --color-muted: #2e2e33;
+  --color-hover: #25303f;
+  --color-ink: #ececf0;
+  --color-ink-2: #d4d4dc;
+  --color-ink-muted: #9c9ea7;
+  --color-ink-3: #838691;
+  --color-inverse: #141416;
+  --color-primary: #6ebafa;
+  --color-primary-hover: #96cdfc;
+  --color-primary-light: rgba(110, 186, 250, 0.14);
+  --color-primary-ink: #96cdfc;
+  --color-mint-ink: #5fe88a;
+  --color-line: #3b404a;
+  --color-line-subtle: #2b2d33;
+  --color-line-card: #343840;
+  --color-success-bg: rgba(95, 232, 138, 0.14);
+  --color-success-ink: #5fe88a;
+  --color-warning-bg: rgba(245, 158, 11, 0.15);
+  --color-warning-ink: #fcd34d;
+  --color-danger-bg: rgba(255, 118, 118, 0.16);
+  --color-danger-ink: #ff9494;
+  --color-info-bg: rgba(110, 186, 250, 0.15);
+  --color-info-ink: #96cdfc;
+  --color-neutral-bg: #27272b;
+  --color-neutral-ink: #c4c4cf;
+  --color-violet-bg: rgba(124, 58, 237, 0.16);
+  --color-violet-ink: #c4b5fd;
+  --shadow-soft-sm: 0 1px 2px rgba(0, 0, 0, 0.45);
+  --shadow-soft-md: 0 14px 34px -18px rgba(0, 0, 0, 0.85);
+}

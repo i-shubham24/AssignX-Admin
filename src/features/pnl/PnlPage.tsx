@@ -1,0 +1,412 @@
+import { useMemo, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  Area,
+  AreaChart,
+  Bar,
+  BarChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+import { Save } from "lucide-react";
+import { toast } from "sonner";
+import { fetchManualPnlEntries, fetchPnlReport, updateManualPnl } from "@/api/admin";
+import { ErrorState, Money, Note, PageHeader, Panel, Segmented, StatTile } from "@/components/admin/kit";
+import { Button } from "@/components/ui/button";
+import { Field, Input } from "@/components/ui/field";
+import { Select } from "@/components/ui/select";
+import { QueueTable, type Column } from "@/components/admin/QueueTable";
+import { DAY, getMonthKey, toIstIsoDate } from "@/lib/datetime";
+import { formatInr, formatInrShort, marginPctValue, minorToMajorString, parseMajorToMinor } from "@/lib/money";
+import { toUserError } from "@/lib/user-error";
+import { useOperator } from "@/providers/session";
+import type { PnlBreakdownRow, PnlGroupBy, PnlPreset } from "@/types/domain";
+
+function presetDates(preset: PnlPreset): { from: string; to: string } {
+  const now = Date.now();
+  const to = toIstIsoDate(now);
+  if (preset === "month") {
+    const monthStart = `${to.slice(0, 7)}-01`;
+    return { from: monthStart, to };
+  }
+  if (preset === "quarter") {
+    return { from: toIstIsoDate(now - 90 * DAY), to };
+  }
+  if (preset === "fy") {
+    const year = Number.parseInt(to.slice(0, 4), 10);
+    const month = Number.parseInt(to.slice(5, 7), 10);
+    const fyStartYear = month >= 4 ? year : year - 1;
+    return { from: `${fyStartYear}-04-01`, to };
+  }
+  return { from: toIstIsoDate(now - 90 * DAY), to };
+}
+
+export default function PnlPage() {
+  const operator = useOperator();
+  const queryClient = useQueryClient();
+
+  const initial = presetDates("quarter");
+  const [preset, setPreset] = useState<PnlPreset>("quarter");
+  const [from, setFrom] = useState(initial.from);
+  const [to, setTo] = useState(initial.to);
+  const [groupBy, setGroupBy] = useState<PnlGroupBy>("category");
+
+  const [costPeriod, setCostPeriod] = useState(() => getMonthKey(Date.now()));
+  const [salariesInput, setSalariesInput] = useState("185000");
+  const [opexInput, setOpexInput] = useState("42000");
+  const [costReason, setCostReason] = useState("");
+  const [costError, setCostError] = useState<string | null>(null);
+
+  const pnlQuery = useQuery({
+    queryKey: ["admin", "pnl", { from, to, groupBy }],
+    queryFn: () => fetchPnlReport({ from, to, groupBy }),
+  });
+
+  const manualEntriesQuery = useQuery({
+    queryKey: ["admin", "pnl", "manual"],
+    queryFn: fetchManualPnlEntries,
+  });
+
+  const saveCostsMutation = useMutation({
+    mutationFn: () => {
+      const salaries = parseMajorToMinor(salariesInput);
+      const opex = parseMajorToMinor(opexInput);
+      if (salaries === null || opex === null) {
+        throw new Error("Enter valid INR amounts.");
+      }
+      return updateManualPnl(
+        {
+          period: costPeriod,
+          salariesInrMinor: salaries,
+          otherOpexInrMinor: opex,
+          reason: costReason.trim() || "Manual P&L operating cost update",
+        },
+        operator.id,
+      );
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["admin", "pnl"] });
+      void queryClient.invalidateQueries({ queryKey: ["admin", "audit"] });
+      setCostError(null);
+      setCostReason("");
+      toast.success(`Saved salaries and opex for ${costPeriod}.`);
+    },
+    onError: (err) => setCostError(toUserError(err, "Could not update manual operating costs.")),
+  });
+
+  const onPresetChange = (next: PnlPreset) => {
+    setPreset(next);
+    if (next !== "custom") {
+      const dates = presetDates(next);
+      setFrom(dates.from);
+      setTo(dates.to);
+    }
+  };
+
+  const data = pnlQuery.data;
+  const showCurrencyBreakdown = (data?.currenciesPresent.length ?? 0) > 1;
+
+  const breakdownTabs: { value: PnlGroupBy; label: string }[] = [
+    { value: "category", label: "Category" },
+    { value: "supervisor", label: "Supervisor" },
+    ...(showCurrencyBreakdown ? [{ value: "currency" as const, label: "Currency" }] : []),
+    { value: "urgency", label: "Urgency tier" },
+    { value: "doerLevel", label: "Margin by doer level" },
+    { value: "acquisitionSource", label: "Acquisition source" },
+  ];
+
+  const statementRows = useMemo(() => {
+    if (!data) return [];
+    const t = data.totals;
+    return [
+      { key: "grossRevenue", label: "Gross revenue (captured INR)", amount: t.grossRevenue, bold: false, subtract: false },
+      { key: "refunds", label: "Refunds", amount: t.refunds, bold: false, subtract: true },
+      { key: "netRevenue", label: "Net revenue", amount: t.netRevenue, bold: true, subtract: false },
+      { key: "doerCost", label: "Doer cost (gross payouts before TDS)", amount: t.doerCost, bold: false, subtract: true },
+      { key: "supervisorShare", label: "Supervisor share (33% project payouts)", amount: t.supervisorShare, bold: false, subtract: true },
+      { key: "paymentProcessing", label: "Payment processing (Razorpay + RazorpayX)", amount: t.paymentProcessing, bold: false, subtract: true },
+      { key: "chargebacks", label: "Chargebacks", amount: t.chargebacks, bold: false, subtract: true },
+      { key: "creditsRedeemed", label: "Credits redeemed", amount: t.creditsRedeemed, bold: false, subtract: true },
+      { key: "grossMargin", label: "Gross margin", amount: t.grossMargin, bold: true, subtract: false },
+      { key: "salaries", label: "Salaries (QQD, Support, fixed staff, manual)", amount: t.salaries, bold: false, subtract: true },
+      { key: "otherOpex", label: "Other operating costs (manual)", amount: t.otherOpex, bold: false, subtract: true },
+      { key: "netMargin", label: "Net margin", amount: t.netMargin, bold: true, subtract: false },
+    ];
+  }, [data]);
+
+  const breakdownColumns: Column<PnlBreakdownRow>[] = [
+    { key: "label", header: "Segment", sort: (r) => r.label, cell: (r) => <span className="font-semibold text-pos-ink">{r.label}</span> },
+    { key: "projects", header: "Projects", align: "right", sort: (r) => r.projects, cell: (r) => <span className="tabular">{r.projects}</span> },
+    { key: "gross", header: "Gross revenue", align: "right", sort: (r) => r.grossRevenue, cell: (r) => <Money amount={r.grossRevenue} /> },
+    { key: "doerCost", header: "Doer cost", align: "right", sort: (r) => r.doerCost, cell: (r) => <Money amount={r.doerCost} /> },
+    { key: "supShare", header: "Supervisor share", align: "right", sort: (r) => r.supervisorShare, cell: (r) => <Money amount={r.supervisorShare} /> },
+    { key: "margin", header: "Margin", align: "right", sort: (r) => r.grossMargin, cell: (r) => <Money amount={r.grossMargin} className={r.grossMargin >= 0 ? "text-pos-green" : "text-danger-ink"} /> },
+    { key: "marginPct", header: "Margin %", align: "right", sort: (r) => r.marginPct, cell: (r) => <span className="tabular font-semibold">{r.marginPct.toFixed(1)}%</span> },
+  ];
+
+  const trendChartData = (data?.monthlyTrend ?? []).map((m) => ({
+    name: m.label,
+    netRevenue: Math.round(m.netRevenue / 100),
+    grossMargin: Math.round(m.grossMargin / 100),
+    netMargin: Math.round(m.netMargin / 100),
+  }));
+
+  const categoryChartData = (data?.categoryMarginSeries ?? []).map((c) => ({
+    name: c.label,
+    marginPct: c.marginPct,
+  }));
+
+  if (pnlQuery.error) {
+    return <ErrorState error={pnlQuery.error} onRetry={() => void pnlQuery.refetch()} />;
+  }
+
+  return (
+    <div className="space-y-5">
+      <PageHeader
+        kicker="Company financials (Admin and Founder)"
+        title="Profit and loss"
+        sub="Period financial statement in INR with category, supervisor, urgency, doer level, and acquisition breakdowns."
+        actions={
+          <Segmented
+            aria-label="Period preset"
+            tone="sky"
+            value={preset}
+            onChange={onPresetChange}
+            options={[
+              { value: "month", label: "This month" },
+              { value: "quarter", label: "Last 90 days" },
+              { value: "fy", label: "FY (Apr-Mar)" },
+              { value: "custom", label: "Custom" },
+            ]}
+          />
+        }
+      />
+
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-pos-line bg-pos-surface px-4 py-3">
+        <div className="flex items-center gap-3 text-sm">
+          <span className="font-medium text-pos-ink/70">Period range:</span>
+          <Input
+            type="date"
+            aria-label="Period from"
+            value={from}
+            onChange={(e) => {
+              setPreset("custom");
+              setFrom(e.target.value);
+            }}
+            className="w-40"
+          />
+          <span className="text-pos-ink/50">to</span>
+          <Input
+            type="date"
+            aria-label="Period to"
+            value={to}
+            onChange={(e) => {
+              setPreset("custom");
+              setTo(e.target.value);
+            }}
+            className="w-40"
+          />
+        </div>
+        <span className="text-xs text-pos-ink/60">Reporting currency: INR only</span>
+      </div>
+
+      <Note tone="sky">
+        <strong>Notes:</strong> Revenue split is 33% supervisor, 33% doer pool, 34% AssignX on the full quote (superseding PRD 2.4 tiered cuts and salaried supervisors). Fixed Salaries cover QQD, Support, and fixed staff only. Currency breakdown is hidden until multiple currencies exist in period data.
+      </Note>
+
+      <div className="grid grid-cols-4 gap-3.5">
+        <StatTile
+          label="Net revenue"
+          tone="ink"
+          loading={pnlQuery.isLoading}
+          value={data ? formatInrShort(data.totals.netRevenue) : "0"}
+          foot={data ? `Gross: ${formatInr(data.totals.grossRevenue)}` : undefined}
+        />
+        <StatTile
+          label="Gross margin"
+          tone="sky"
+          loading={pnlQuery.isLoading}
+          value={data ? formatInrShort(data.totals.grossMargin) : "0"}
+          foot={data ? `${marginPctValue(data.totals.grossMargin, data.totals.netRevenue).toFixed(1)}% of net revenue` : undefined}
+        />
+        <StatTile
+          label="Supervisor + Doer payouts"
+          tone="plain"
+          loading={pnlQuery.isLoading}
+          value={data ? formatInrShort(data.totals.doerCost + data.totals.supervisorShare) : "0"}
+          foot="33% Doer pool + 33% Supervisor"
+        />
+        <StatTile
+          label="Net margin"
+          tone="mint"
+          loading={pnlQuery.isLoading}
+          value={data ? formatInrShort(data.totals.netMargin) : "0"}
+          foot={data ? `After ${formatInr(data.totals.salaries + data.totals.otherOpex)} fixed costs` : undefined}
+        />
+      </div>
+
+      {/* Statement + Manual Fixed Costs Form */}
+      <div className="grid grid-cols-[1.2fr_0.8fr] gap-5">
+        <Panel title="Profit and loss statement" sub="All values in INR minor units reconciled against project ledger" flush>
+          {pnlQuery.isLoading ? (
+            <div className="p-5"><div className="skeleton h-64 w-full" /></div>
+          ) : (
+            <div className="overflow-x-auto px-4 pb-4 pt-2">
+              <table className="pos-table w-full border-separate border-spacing-0 text-sm">
+                <thead>
+                  <tr>
+                    <th className="px-4 py-2.5 text-left">Line item</th>
+                    <th className="px-4 py-2.5 text-right">Amount (INR)</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-pos-line/70">
+                  {statementRows.map((row) => (
+                    <tr key={row.key} className={row.bold ? "bg-pos-tint/50 font-semibold" : ""}>
+                      <td className="px-4 py-2.5 text-pos-ink">{row.label}</td>
+                      <td className="px-4 py-2.5 text-right tabular">
+                        {row.subtract && row.amount > 0 ? "- " : ""}
+                        <Money amount={row.amount} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Panel>
+
+        <Panel
+          title="Fixed staff salaries and operating costs"
+          sub="Manual entry per month (QQD, Support, and platform opex; audited on save)"
+        >
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              saveCostsMutation.mutate();
+            }}
+            className="space-y-4"
+          >
+            <Field label="Month (YYYY-MM)" required>
+              {() => (
+                <Select
+                  aria-label="Select month"
+                  value={costPeriod}
+                  onChange={(m) => {
+                    setCostPeriod(m);
+                    const existing = (manualEntriesQuery.data ?? []).find((x) => x.period === m);
+                    if (existing) {
+                      setSalariesInput(minorToMajorString(existing.salariesInrMinor));
+                      setOpexInput(minorToMajorString(existing.otherOpexInrMinor));
+                    }
+                  }}
+                  options={
+                    (manualEntriesQuery.data ?? []).length > 0
+                      ? (manualEntriesQuery.data ?? []).map((e) => ({ value: e.period, label: e.period }))
+                      : [{ value: costPeriod, label: costPeriod }]
+                  }
+                />
+              )}
+            </Field>
+            <Field label="Salaries (INR)" hint="QQD, Support, and fixed staff only (supervisors are in 33% share)." required>
+              {({ id }) => (
+                <Input id={id} value={salariesInput} onChange={(e) => setSalariesInput(e.target.value)} className="tabular" />
+              )}
+            </Field>
+            <Field label="Other operating costs (INR)" required>
+              {({ id }) => (
+                <Input id={id} value={opexInput} onChange={(e) => setOpexInput(e.target.value)} className="tabular" />
+              )}
+            </Field>
+            <Field label="Audit note" error={costError}>
+              {({ id }) => (
+                <Input
+                  id={id}
+                  placeholder="Optional note for monthly cost adjustment"
+                  value={costReason}
+                  onChange={(e) => setCostReason(e.target.value)}
+                />
+              )}
+            </Field>
+            <Button type="submit" variant="primary" loading={saveCostsMutation.isPending}>
+              <Save className="h-4 w-4" /> Save monthly costs
+            </Button>
+          </form>
+        </Panel>
+      </div>
+
+      {/* Charts */}
+      <div className="grid grid-cols-2 gap-5">
+        <Panel title="Margin trend by month" sub="Net revenue vs gross and net margin (INR)">
+          <div className="h-64 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart data={trendChartData}>
+                <CartesianGrid strokeDasharray="3 3" stroke="rgba(120,130,145,0.22)" />
+                <XAxis dataKey="name" tick={{ fontSize: 12, fill: "rgb(var(--pos-ink) / 0.65)" }} />
+                <YAxis tick={{ fontSize: 12, fill: "rgb(var(--pos-ink) / 0.65)" }} />
+                <Tooltip
+                  contentStyle={{
+                    backgroundColor: "rgb(var(--pos-surface))",
+                    borderColor: "rgb(var(--pos-line))",
+                    borderRadius: 12,
+                    color: "rgb(var(--pos-ink))",
+                  }}
+                />
+                <Area type="monotone" dataKey="netRevenue" name="Net revenue (INR)" stroke="#52B0F8" strokeWidth={2} fill="#52B0F8" fillOpacity={0.18} />
+                <Area type="monotone" dataKey="grossMargin" name="Gross margin (INR)" stroke="#5FE88A" strokeWidth={2} fill="#5FE88A" fillOpacity={0.28} />
+                <Area type="monotone" dataKey="netMargin" name="Net margin (INR)" stroke="rgb(var(--pos-ink))" strokeWidth={2} fill="rgb(var(--pos-ink))" fillOpacity={0.14} />
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
+        </Panel>
+
+        <Panel title="Margin % by category" sub="Gross margin percentage per discipline">
+          <div className="h-64 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={categoryChartData}>
+                <CartesianGrid strokeDasharray="3 3" stroke="rgba(120,130,145,0.22)" />
+                <XAxis dataKey="name" tick={{ fontSize: 11, fill: "rgb(var(--pos-ink) / 0.65)" }} interval={0} angle={-12} textAnchor="end" height={48} />
+                <YAxis tick={{ fontSize: 12, fill: "rgb(var(--pos-ink) / 0.65)" }} unit="%" />
+                <Tooltip
+                  contentStyle={{
+                    backgroundColor: "rgb(var(--pos-surface))",
+                    borderColor: "rgb(var(--pos-line))",
+                    borderRadius: 12,
+                    color: "rgb(var(--pos-ink))",
+                  }}
+                />
+                <Bar dataKey="marginPct" name="Margin %" fill="#2F8AE0" radius={[6, 6, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </Panel>
+      </div>
+
+      {/* Breakdown Tabs */}
+      <Panel
+        title="P&L Breakdown"
+        sub="Switch dimension to inspect margin performance"
+        actions={
+          <Segmented
+            aria-label="Breakdown dimension"
+            value={groupBy}
+            onChange={setGroupBy}
+            options={breakdownTabs}
+          />
+        }
+        flush
+      >
+        <QueueTable
+          rows={data?.breakdown}
+          columns={breakdownColumns}
+          rowKey={(r) => r.key}
+          loading={pnlQuery.isLoading}
+          caption="Profit and loss breakdown table"
+          empty={{ title: "No captured projects in this period" }}
+        />
+      </Panel>
+    </div>
+  );
+}

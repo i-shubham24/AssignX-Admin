@@ -1,0 +1,156 @@
+import { env } from "@/lib/env";
+import { clearRestTokens, getRestAccessToken, getRestRefreshToken, setRestTokens } from "@/lib/rest-auth";
+import { adminError, isMissingRouteMessage, notConnectedError } from "@/lib/user-error";
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+export interface Endpoint {
+  method: "GET" | "POST" | "PUT" | "DELETE";
+  path: string;
+}
+
+export interface CallOptions {
+  latency?: number;
+  body?: unknown;
+  headers?: Record<string, string>;
+  idempotencyKey?: string;
+}
+
+export function resolveAdminUrl(path: string): string {
+  if (/^https?:\/\//i.test(path)) return path;
+  if (!env.apiBaseUrl) return path;
+  const base = env.apiBaseUrl;
+  if (/\/api\/v\d+$/i.test(base)) {
+    return `${base}${path.replace(/^\/api(\/v\d+)?(?=\/)/i, "")}`;
+  }
+  if (/\/api$/i.test(base)) {
+    return `${base}${path.replace(/^\/api(?=\/)/i, "")}`;
+  }
+  return `${base}${path}`;
+}
+
+export function requestTimeoutSignal(timeoutMs = 20_000): AbortSignal | undefined {
+  if (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function") {
+    return AbortSignal.timeout(timeoutMs);
+  }
+  return undefined;
+}
+
+export function buildAdminHeaders(extra?: Record<string, string>, method = "GET"): Record<string, string> {
+  const headers: Record<string, string> = {
+    Accept: "application/json",
+    "Content-Type": "application/json",
+    ...extra,
+  };
+  const upper = method.toUpperCase();
+  if (upper !== "GET" && upper !== "HEAD") {
+    headers["X-Requested-With"] = "XMLHttpRequest";
+  }
+  if (env.backendMode === "rest") {
+    const token = getRestAccessToken();
+    if (token) headers["Authorization"] = `Bearer ${token}`;
+  }
+  return headers;
+}
+
+let inflightRefresh: Promise<boolean> | null = null;
+
+export async function refreshRestSession(): Promise<boolean> {
+  if (inflightRefresh) return inflightRefresh;
+  const refreshToken = getRestRefreshToken();
+  if (!refreshToken) return false;
+
+  inflightRefresh = (async () => {
+    try {
+      const res = await fetch(resolveAdminUrl("/api/v1/auth/refresh"), {
+        method: "POST",
+        headers: buildAdminHeaders(undefined, "POST"),
+        credentials: "include",
+        signal: requestTimeoutSignal(12_000),
+        body: JSON.stringify({ refreshToken }),
+      });
+      if (!res.ok) {
+        clearRestTokens();
+        return false;
+      }
+      const data = (await res.json()) as { accessToken?: string; refreshToken?: string };
+      if (!data.accessToken) {
+        clearRestTokens();
+        return false;
+      }
+      setRestTokens(data.accessToken, data.refreshToken);
+      return true;
+    } catch {
+      return false;
+    } finally {
+      inflightRefresh = null;
+    }
+  })();
+
+  return inflightRefresh;
+}
+
+export function newIdempotencyKey(prefix = "ax"): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return `${prefix}_${crypto.randomUUID()}`;
+  }
+  return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
+export async function call<T>(
+  endpoint: Endpoint,
+  demo: () => T,
+  optionsOrLatency: number | CallOptions = 120,
+): Promise<T> {
+  const opts: CallOptions = typeof optionsOrLatency === "number" ? { latency: optionsOrLatency } : optionsOrLatency;
+  const latency = opts.latency ?? 120;
+
+  if (env.demoMode) {
+    if (latency > 0 && import.meta.env.MODE !== "test") await sleep(latency + Math.round(Math.random() * 80));
+    return demo();
+  }
+
+  const performFetch = () => {
+    const headers = buildAdminHeaders(opts.headers, endpoint.method);
+    if (opts.idempotencyKey) headers["Idempotency-Key"] = opts.idempotencyKey;
+    return fetch(resolveAdminUrl(endpoint.path), {
+      method: endpoint.method,
+      headers,
+      credentials: "include",
+      signal: requestTimeoutSignal(),
+      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+    });
+  };
+
+  try {
+    let res = await performFetch();
+    if (res.status === 401 && (await refreshRestSession())) {
+      res = await performFetch();
+    }
+
+    if (!res.ok) {
+      const errJson = (await res.json().catch(() => null)) as { message?: string | string[]; code?: string } | null;
+      const msg = Array.isArray(errJson?.message) ? errJson.message.join(". ") : errJson?.message;
+      if (res.status === 404 && isMissingRouteMessage(msg)) throw notConnectedError();
+      if (res.status === 404 || res.status === 403) {
+        // Mask resource existence details on 403/404 where applicable while keeping clear role error messages
+        throw adminError(msg || "Resource not found or access denied.", res.status, errJson?.code);
+      }
+      throw adminError(msg || "Request failed.", res.status, errJson?.code);
+    }
+
+    if (res.status === 204) return undefined as T;
+    return (await res.json()) as T;
+  } catch (err) {
+    if (err instanceof Error && err.name === "AdminError") throw err;
+    if (err instanceof DOMException && err.name === "TimeoutError") {
+      throw adminError("Request timed out.", 408);
+    }
+    throw adminError("Could not reach the server.");
+  }
+}
+
+export const GET = (path: string): Endpoint => ({ method: "GET", path });
+export const POST = (path: string): Endpoint => ({ method: "POST", path });
+export const PUT = (path: string): Endpoint => ({ method: "PUT", path });
+export const DELETE = (path: string): Endpoint => ({ method: "DELETE", path });
