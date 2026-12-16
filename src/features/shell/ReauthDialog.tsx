@@ -17,21 +17,32 @@ export function ReauthDialog({
   actionLabel: string;
   onVerified: () => void;
 }) {
-  const { markReauthenticated } = useSession();
+  const { verifyStepUp } = useSession();
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
-  const handleConfirm = (e: React.FormEvent) => {
+  const handleConfirm = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!/^\d{6}$/.test(code.trim())) {
       setError("Enter the 6-digit code from your authenticator app.");
       return;
     }
     setError(null);
-    setCode("");
-    markReauthenticated();
-    onOpenChange(false);
-    onVerified();
+    setBusy(true);
+    try {
+      // The server checks the code. Nothing proceeds on a format check alone.
+      const result = await verifyStepUp(code.trim());
+      if (!result.ok) {
+        setError(result.message);
+        return;
+      }
+      setCode("");
+      onOpenChange(false);
+      onVerified();
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -53,13 +64,13 @@ export function ReauthDialog({
             <Button variant="outline" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
-            <Button type="submit" form="reauth-form" variant="primary">
+            <Button type="submit" form="reauth-form" variant="primary" loading={busy}>
               <KeyRound className="h-4 w-4" /> Verify and continue
             </Button>
           </>
         }
       >
-        <form id="reauth-form" onSubmit={handleConfirm} className="space-y-4">
+        <form id="reauth-form" onSubmit={(e) => void handleConfirm(e)} className="space-y-4">
           <Field
             label="Authenticator code"
             hint={env.demoMode ? "Demo mode: enter any 6 digits." : "6-digit TOTP from your authenticator app."}

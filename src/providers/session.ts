@@ -1,15 +1,20 @@
 import { createContext, useContext } from "react";
 import type { AdminConsoleRole, AdminOperator } from "@/types/domain";
 
+export type StepUpResult = { ok: true } | { ok: false; message: string };
+
 export interface SessionContextValue {
   operator: AdminOperator | null;
   loading: boolean;
   locked: boolean;
   lastReauthAt: number;
-  signInDemo: (role: AdminConsoleRole, email?: string) => void;
+  signInDemo: (role: AdminConsoleRole, email?: string) => Promise<void>;
   hydrateRestSession: () => Promise<AdminOperator | null>;
   lockSession: () => void;
-  unlockSession: (code: string) => Promise<boolean>;
+  /** Server-checked authenticator code. Unlocks only when the server accepts it. */
+  unlockSession: (code: string) => Promise<StepUpResult>;
+  /** Server-checked authenticator code before a sensitive action. Fails closed. */
+  verifyStepUp: (code: string) => Promise<StepUpResult>;
   markReauthenticated: () => void;
   needsStepUpReauth: () => boolean;
   signOut: () => void;

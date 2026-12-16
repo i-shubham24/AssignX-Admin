@@ -22,9 +22,9 @@ export function LockOverlay() {
     setError(null);
     setBusy(true);
     try {
-      const ok = await unlockSession(code.trim());
-      if (!ok) {
-        setError("Could not unlock session. Sign in again.");
+      const result = await unlockSession(code.trim());
+      if (!result.ok) {
+        setError(`${result.message} You can also sign out and sign in again.`);
       } else {
         setCode("");
       }

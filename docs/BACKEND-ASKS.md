@@ -11,8 +11,19 @@ This document tracks every endpoint, field, DTO update, and security change that
 3. **2FA enforcement & surface scoping on `/auth/request-code` and `/auth/verify-code` (`AUTH-002`, `AUTH-005`)**:
    - Current DTOs (`RequestCodeDto`, `VerifyCodeDto`) reject `surface` under `forbidNonWhitelisted: true`. Add `surface: "portal" | "adminx"` (or accept `expectedRoles: ["FOUNDER", "ADMIN"]`).
    - `verifyCode` currently skips `user.twoFactorEnabled` and issues tokens immediately. Require `requires2FA: true` + `tempToken` on `verifyCode` for all `FOUNDER` and `ADMIN` accounts so TOTP via `/auth/2fa/validate` is enforced server-side.
+   - **Blocking:** AdminX now refuses any sign-in where `verify-code` returns tokens without `requires2FA`. It calls `/auth/logout` to end that session and shows the operator a message. Until this ask ships, no one can sign in to AdminX in REST mode.
    - Disable self-registration of privileged roles on `POST /auth/register` (`FND-001`).
-4. **IP Allowlist / VPN (`NFR-025`)**:
+4. **Step-up check for sensitive actions (new, blocking)**:
+   - `POST /api/v1/auth/2fa/step-up`, authenticated, body `{ "code": "123456" }` (the current TOTP).
+   - `200 { "stepUpToken": "<opaque>", "expiresInSeconds": 300 }` on a valid code. `400`/`401` on a wrong code. `429` with `Retry-After` after repeated failures.
+   - AdminX asks for the code before role changes, bans, blacklist edits, revenue split / TDS / reserve config, manual P&L entries, PII unmask and TDS exports, and to unlock after the 15-minute idle lock. It sends the token as `X-Step-Up-Token` on every write.
+   - The server should require a step-up token younger than 5 minutes on those `/admin/*` writes (or treat a session whose 2FA sign-in is younger than 5 minutes as fresh), and reject with `403 { "code": "STEP_UP_REQUIRED" }` otherwise. The client check alone is a convenience, not a control.
+   - Until this endpoint exists, AdminX fails closed: those actions and the idle unlock are blocked with a plain message, and the operator must sign out and sign in again.
+5. **CSRF (`X-CSRF-Token`)**:
+   - Once auth moves to cookies, set a readable `XSRF-TOKEN` cookie and check it against the `X-CSRF-Token` header on every non-GET request. AdminX already sends it when the cookie exists. AdminX also sends `X-Requested-With: XMLHttpRequest` on writes.
+6. **Cookie sessions on refresh and logout**:
+   - AdminX calls `/auth/refresh` and `/auth/logout` with an empty body `{}` when it holds no refresh token, so both must accept the refresh token from the cookie. Align `SameSite` with the Supervisor Portal ask (`Strict` there, `Lax` above): one value for all staff consoles.
+7. **IP Allowlist / VPN (`NFR-025`)**:
    - Restrict `/api/v1/admin/*` and deployed AdminX origin by IP allowlist or VPN where operationally feasible (`STAFF_IP_ALLOWLIST`).
 
 ---

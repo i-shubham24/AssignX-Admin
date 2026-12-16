@@ -242,54 +242,80 @@ export const DEFAULT_CATEGORIES: CategoryConfig[] = [
   },
 ];
 
-const BACKEND_CATEGORY_MAP: Record<string, CategorySlug> = {
-  CONTENT_WRITING: "writing-content",
-  writing_content: "writing-content",
+/**
+ * Category names the other surfaces and the backend use today, lowercased, mapped to AdminX slugs.
+ * Covers backend enum codes (CONTENT_WRITING), Supervisor/AssignX short slugs (writing, it, ai),
+ * and AdminX's own slugs.
+ */
+const CATEGORY_ALIASES: Record<string, CategorySlug> = {
   "writing-content": "writing-content",
-  UI_UX_DESIGN: "design",
-  GRAPHIC_DESIGN: "design",
+  writing_content: "writing-content",
+  content_writing: "writing-content",
+  writing: "writing-content",
   design: "design",
-  VIDEO_EDITING: "creative-media",
+  ui_ux_design: "design",
+  graphic_design: "design",
   "creative-media": "creative-media",
-  WEBSITE_DEVELOPMENT: "it-software",
-  MOBILE_APP_DEVELOPMENT: "it-software",
+  creative_media: "creative-media",
+  creative: "creative-media",
+  video_editing: "creative-media",
   "it-software": "it-software",
-  AI_AUTOMATION: "ai-agents-automations",
+  it_software: "it-software",
+  it: "it-software",
+  website_development: "it-software",
+  mobile_app_development: "it-software",
   "ai-agents-automations": "ai-agents-automations",
-  DIGITAL_MARKETING: "marketing",
+  ai_automation: "ai-agents-automations",
+  ai: "ai-agents-automations",
   marketing: "marketing",
-  RESEARCH_BUSINESS: "research-business",
+  digital_marketing: "marketing",
   "research-business": "research-business",
-  OTHER: "something-else",
+  research_business: "research-business",
+  research: "research-business",
   "something-else": "something-else",
+  something_else: "something-else",
+  other: "something-else",
 };
 
+/** Maps any known category spelling to an AdminX slug. Unknown values pass through so they stay visible. */
 export function normalizeCategorySlug(raw: unknown): CategorySlug {
-  if (typeof raw !== "string") return "something-else";
+  if (typeof raw !== "string" || !raw.trim()) return "something-else";
   const trimmed = raw.trim();
-  if (trimmed in BACKEND_CATEGORY_MAP) return BACKEND_CATEGORY_MAP[trimmed]!;
-  const lower = trimmed.toLowerCase();
-  if (lower in BACKEND_CATEGORY_MAP) return BACKEND_CATEGORY_MAP[lower]!;
-  return trimmed || "something-else";
+  return CATEGORY_ALIASES[trimmed.toLowerCase()] ?? trimmed;
 }
 
+const STATUS_ALIASES: Record<string, ProjectStatus> = {
+  awaiting_quote: "awaiting_quote",
+  under_review: "awaiting_quote",
+  awaiting_payment: "awaiting_payment",
+  in_progress: "in_progress",
+  revision_requested: "in_progress",
+  in_review: "in_review",
+  delivered: "delivered",
+  completed: "completed",
+  cancelled: "cancelled",
+  canceled: "cancelled",
+};
+
+/**
+ * Maps backend status spellings (any case, known aliases) to the seven PRD statuses.
+ * An unknown status is returned lowercased as-is, never guessed: the ledger must show
+ * data it doesn't understand rather than file it under the wrong status.
+ */
 export function normalizeProjectStatus(raw: unknown): ProjectStatus {
-  if (typeof raw !== "string") return "awaiting_quote";
+  if (typeof raw !== "string" || !raw.trim()) return "unknown" as ProjectStatus;
   const lower = raw.trim().toLowerCase();
-  if (lower === "under_review" || lower === "draft") return "awaiting_quote";
-  if (lower === "revision_requested") return "in_progress";
-  if (
-    lower === "awaiting_quote" ||
-    lower === "awaiting_payment" ||
-    lower === "in_progress" ||
-    lower === "in_review" ||
-    lower === "delivered" ||
-    lower === "completed" ||
-    lower === "cancelled"
-  ) {
-    return lower;
-  }
-  return "awaiting_quote";
+  return STATUS_ALIASES[lower] ?? (lower as ProjectStatus);
+}
+
+export function isKnownProjectStatus(status: string): status is ProjectStatus {
+  return Object.prototype.hasOwnProperty.call(PROJECT_STATUS_META, status);
+}
+
+/** Readable label for a value AdminX has no label for, e.g. "on_hold" -> "On hold". */
+export function humanizeCode(raw: string): string {
+  const spaced = raw.replace(/[_-]+/g, " ").trim().toLowerCase();
+  return spaced ? spaced.charAt(0).toUpperCase() + spaced.slice(1) : "Unknown";
 }
 
 export const SLA_WINDOWS_MS: Record<QueueKey, { target: number; escalate: number }> = {

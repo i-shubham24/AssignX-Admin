@@ -1,20 +1,40 @@
 import { useState } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
-import { ArrowRight, Check, Lock, ShieldCheck } from "lucide-react";
+import { ArrowRight, Check, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
-import { AdminXMark, PixelField, StepMark } from "@/components/admin/primitives";
+import { AdminXMark, StepMark } from "@/components/admin/primitives";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
 import { cn } from "@/lib/cn";
 import { env } from "@/lib/env";
-import { setRestTokens } from "@/lib/rest-auth";
+import { createRateLimiter } from "@/lib/rate-limit";
+import { clearRestTokens, setRestTokens } from "@/lib/rest-auth";
 import { buildAdminHeaders, requestTimeoutSignal, resolveAdminUrl } from "@/api/client";
 import { toUserError } from "@/lib/user-error";
 import { useSession } from "@/providers/session";
 import type { AdminConsoleRole } from "@/types/domain";
 
+const codeRequestLimiter = createRateLimiter(5, 60_000);
+const codeVerifyLimiter = createRateLimiter(5, 60_000);
+const totpVerifyLimiter = createRateLimiter(5, 60_000);
+
+function waitMessage(waitMs: number): string {
+  return `Too many attempts. Wait ${Math.ceil(waitMs / 1000)} seconds and try again.`;
+}
+
+/** Ends a session the server opened without asking for the authenticator code. */
+function revokeUnverifiedSession(accessToken: string, refreshToken: string | undefined): void {
+  void fetch(resolveAdminUrl("/api/v1/auth/logout"), {
+    method: "POST",
+    headers: buildAdminHeaders({ Authorization: `Bearer ${accessToken}` }, "POST"),
+    credentials: "include",
+    body: JSON.stringify(refreshToken ? { refreshToken } : {}),
+  }).catch(() => undefined);
+  clearRestTokens();
+}
+
 export default function SignInPage() {
-  const { operator, signInDemo, hydrateRestSession } = useSession();
+  const { operator, signInDemo, hydrateRestSession, markReauthenticated } = useSession();
   const navigate = useNavigate();
   const location = useLocation();
   const rawFrom = (location.state as { from?: unknown } | null)?.from;
@@ -42,6 +62,11 @@ export default function SignInPage() {
       return;
     }
     setError(null);
+    const waitMs = codeRequestLimiter.take();
+    if (waitMs > 0) {
+      setError(waitMessage(waitMs));
+      return;
+    }
     if (env.demoMode) {
       if (trimmed.includes("admin")) setDemoRole("ADMIN");
       else if (trimmed.includes("founder")) setDemoRole("FOUNDER");
@@ -73,6 +98,11 @@ export default function SignInPage() {
     e.preventDefault();
     if (!/^\d{6}$/.test(code.trim())) {
       setError("Enter the 6-digit email verification code.");
+      return;
+    }
+    const waitMs = codeVerifyLimiter.take();
+    if (waitMs > 0) {
+      setError(waitMessage(waitMs));
       return;
     }
     setError(null);
@@ -115,9 +145,12 @@ export default function SignInPage() {
         return;
       }
       if (data.accessToken) {
-        // Note: backend AUTH-005 tracks adding 2FA enforcement directly inside verify-code
-        setRestTokens(data.accessToken, data.refreshToken);
-        setStep("mfa");
+        // The server opened a session without asking for the authenticator code. AdminX
+        // requires that code on every sign-in, so end this session instead of faking the step.
+        revokeUnverifiedSession(data.accessToken, data.refreshToken);
+        setError(
+          "The server signed you in without asking for your authenticator code, so AdminX can't let you in. Ask the backend team to require authenticator codes for Founder and Admin accounts.",
+        );
         return;
       }
       throw new Error("Sign-in response did not include session credentials.");
@@ -134,37 +167,50 @@ export default function SignInPage() {
       setError("Enter the 6-digit authenticator code.");
       return;
     }
+    const waitMs = totpVerifyLimiter.take();
+    if (waitMs > 0) {
+      setError(waitMessage(waitMs));
+      return;
+    }
     setError(null);
 
     if (env.demoMode) {
-      signInDemo(demoRole, email);
+      await signInDemo(demoRole, email);
       navigate(redirectTo, { replace: true });
+      return;
+    }
+
+    if (!tempToken) {
+      // Only a server-issued 2FA challenge can be answered here.
+      setStep("email");
+      setError("Start again: enter your work email.");
       return;
     }
 
     setBusy(true);
     try {
-      if (tempToken) {
-        const res = await fetch(resolveAdminUrl("/api/v1/auth/2fa/validate"), {
-          method: "POST",
-          headers: buildAdminHeaders(undefined, "POST"),
-          credentials: "include",
-          signal: requestTimeoutSignal(15_000),
-          body: JSON.stringify({ email: email.trim().toLowerCase(), code: totp.trim(), tempToken }),
-        });
-        const data = (await res.json().catch(() => ({}))) as {
-          message?: string;
-          accessToken?: string;
-          refreshToken?: string;
-        };
-        if (!res.ok || !data.accessToken) throw new Error(data.message || "Authenticator code rejected.");
-        setRestTokens(data.accessToken, data.refreshToken);
-      }
+      const res = await fetch(resolveAdminUrl("/api/v1/auth/2fa/validate"), {
+        method: "POST",
+        headers: buildAdminHeaders(undefined, "POST"),
+        credentials: "include",
+        signal: requestTimeoutSignal(15_000),
+        body: JSON.stringify({ email: email.trim().toLowerCase(), code: totp.trim(), tempToken }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        message?: string;
+        accessToken?: string;
+        refreshToken?: string;
+      };
+      if (!res.ok) throw new Error(data.message || "Authenticator code rejected.");
+      // A cookie session returns no token to JS; the /me check below confirms the session either way.
+      if (data.accessToken) setRestTokens(data.accessToken, data.refreshToken);
       const hydrated = await hydrateRestSession();
       if (!hydrated) {
         setError("Account is not authorized for AdminX.");
         return;
       }
+      // The server just accepted the authenticator code, so sensitive actions need no second prompt yet.
+      markReauthenticated();
       navigate(redirectTo, { replace: true });
     } catch (err) {
       setTotp("");
@@ -183,8 +229,7 @@ export default function SignInPage() {
 
   return (
     <div className="pos-root flex min-h-screen items-center justify-center bg-canvas p-6">
-      <div className="pos-card grid w-full max-w-[1040px] grid-cols-1 overflow-hidden lg:min-h-[600px] lg:grid-cols-[1.05fr_0.95fr]">
-        {/* Left: 3-step Auth Form */}
+      <div className="pos-card w-full max-w-[520px] overflow-hidden">
         <section className="flex flex-col justify-between p-8 sm:p-10">
           <div className="flex items-center gap-2.5">
             <AdminXMark size={32} />
@@ -239,7 +284,7 @@ export default function SignInPage() {
                       id={id}
                       type="email"
                       autoComplete="email"
-                      placeholder="founder@assignexperts.in"
+                      placeholder="name@assignexperts.in"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       aria-describedby={describedBy}
@@ -371,33 +416,6 @@ export default function SignInPage() {
           </p>
         </section>
 
-        {/* Right: SynTax Hero Security Panel */}
-        <aside className="pixel-host relative hidden flex-col justify-between overflow-hidden bg-[#141416] p-10 text-white lg:flex">
-          <PixelField seed={42} count={40} cell={16} cols={22} rows={14} color="#52B0F8" maxOpacity={0.28} anchor="full" />
-          <div className="relative flex items-center gap-2 text-xs font-medium text-white/70">
-            <Lock className="h-4 w-4 text-mint" />
-            <span>Protected console boundary</span>
-          </div>
-
-          <div className="relative space-y-5">
-            <div className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-xs font-medium text-mint">
-              33% Supervisor / 33% Doer / 34% AssignX
-            </div>
-            <h2 className="text-[28px] font-semibold leading-snug tracking-[-0.03em]">
-              Observe the business, configure rules, and intervene safely.
-            </h2>
-            <ul className="space-y-2.5 text-[13.5px] text-white/75">
-              <li>Append-only audit trail across every privileged action</li>
-              <li>Founder-gated QQD and Admin role appointment</li>
-              <li>Live queue SLA breach detection and stalled project alerts</li>
-              <li>Full INR P&L, project ledger, and statutory TDS/GST exports</li>
-            </ul>
-          </div>
-
-          <div className="relative rounded-[14px] border border-white/12 bg-white/5 p-4 text-xs text-white/70">
-            15-minute idle lock and step-up verification active on role, ban, split, and PII unmask actions.
-          </div>
-        </aside>
       </div>
     </div>
   );

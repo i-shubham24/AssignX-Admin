@@ -1,5 +1,6 @@
 node_modules
 dist
+.rest-check
 .env
 .env.local
 .env.*.local

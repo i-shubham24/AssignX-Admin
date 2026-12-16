@@ -19,6 +19,8 @@
     "check:copy": "node scripts/copy-guard.mjs",
     "check:security": "node scripts/security-scan.mjs",
     "check:dist": "node scripts/dist-scan.mjs",
+    "check:rest-build": "node scripts/rest-build-check.mjs",
+    "audit": "npm audit --omit=dev --audit-level=moderate",
     "verify": "npm run typecheck && npm run lint && npm run test && npm run check:secrets && npm run check:copy && npm run check:security && npm run build:demo && npm run check:dist"
   },
   "dependencies": {

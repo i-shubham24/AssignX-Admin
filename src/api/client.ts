@@ -1,5 +1,11 @@
 import { env } from "@/lib/env";
-import { clearRestTokens, getRestAccessToken, getRestRefreshToken, setRestTokens } from "@/lib/rest-auth";
+import {
+  clearRestTokens,
+  getRestAccessToken,
+  getRestRefreshToken,
+  getStepUpToken,
+  setRestTokens,
+} from "@/lib/rest-auth";
 import { adminError, isMissingRouteMessage, notConnectedError } from "@/lib/user-error";
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -36,6 +42,25 @@ export function requestTimeoutSignal(timeoutMs = 20_000): AbortSignal | undefine
   return undefined;
 }
 
+/** Double-submit CSRF token, when the backend sets one as a readable cookie. */
+export function readCsrfToken(): string | null {
+  if (typeof document === "undefined" || !document.cookie) return null;
+  for (const pair of document.cookie.split(";")) {
+    const eq = pair.indexOf("=");
+    if (eq <= 0) continue;
+    const name = pair.slice(0, eq).trim();
+    if (name === "XSRF-TOKEN" || name === "csrf_token" || name === "_csrf") {
+      const value = pair.slice(eq + 1).trim();
+      try {
+        return decodeURIComponent(value);
+      } catch {
+        return value;
+      }
+    }
+  }
+  return null;
+}
+
 export function buildAdminHeaders(extra?: Record<string, string>, method = "GET"): Record<string, string> {
   const headers: Record<string, string> = {
     Accept: "application/json",
@@ -45,6 +70,11 @@ export function buildAdminHeaders(extra?: Record<string, string>, method = "GET"
   const upper = method.toUpperCase();
   if (upper !== "GET" && upper !== "HEAD") {
     headers["X-Requested-With"] = "XMLHttpRequest";
+    const csrf = readCsrfToken();
+    if (csrf) headers["X-CSRF-Token"] = csrf;
+    // Proof of a recent server-checked authenticator code. The server decides whether an action needs it.
+    const stepUp = getStepUpToken();
+    if (stepUp) headers["X-Step-Up-Token"] = stepUp;
   }
   if (env.backendMode === "rest") {
     const token = getRestAccessToken();
@@ -57,8 +87,8 @@ let inflightRefresh: Promise<boolean> | null = null;
 
 export async function refreshRestSession(): Promise<boolean> {
   if (inflightRefresh) return inflightRefresh;
+  // No stored refresh token is fine: once the backend uses HTTP-only cookies, the cookie carries it.
   const refreshToken = getRestRefreshToken();
-  if (!refreshToken) return false;
 
   inflightRefresh = (async () => {
     try {
@@ -67,18 +97,15 @@ export async function refreshRestSession(): Promise<boolean> {
         headers: buildAdminHeaders(undefined, "POST"),
         credentials: "include",
         signal: requestTimeoutSignal(12_000),
-        body: JSON.stringify({ refreshToken }),
+        body: JSON.stringify(refreshToken ? { refreshToken } : {}),
       });
       if (!res.ok) {
         clearRestTokens();
         return false;
       }
-      const data = (await res.json()) as { accessToken?: string; refreshToken?: string };
-      if (!data.accessToken) {
-        clearRestTokens();
-        return false;
-      }
-      setRestTokens(data.accessToken, data.refreshToken);
+      const data = (await res.json().catch(() => ({}))) as { accessToken?: string; refreshToken?: string };
+      // A cookie session refreshes without returning a token to JS.
+      if (data.accessToken) setRestTokens(data.accessToken, data.refreshToken);
       return true;
     } catch {
       return false;
@@ -99,7 +126,7 @@ export function newIdempotencyKey(prefix = "ax"): string {
 
 export async function call<T>(
   endpoint: Endpoint,
-  demo: () => T,
+  demo: () => T | Promise<T>,
   optionsOrLatency: number | CallOptions = 120,
 ): Promise<T> {
   const opts: CallOptions = typeof optionsOrLatency === "number" ? { latency: optionsOrLatency } : optionsOrLatency;
@@ -107,7 +134,7 @@ export async function call<T>(
 
   if (env.demoMode) {
     if (latency > 0 && import.meta.env.MODE !== "test") await sleep(latency + Math.round(Math.random() * 80));
-    return demo();
+    return await demo();
   }
 
   const performFetch = () => {

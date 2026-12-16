@@ -1,6 +1,6 @@
-import { lazy } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { AdminShell } from "@/layouts/AdminShell";
+import { lazyWithRetry as lazy } from "@/lib/lazy-with-retry";
 import { RequireAdminAuth } from "./guards";
 
 const SignInPage = lazy(() => import("@/features/auth/SignInPage"));

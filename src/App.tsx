@@ -4,6 +4,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "sonner";
 import { TooltipProvider } from "@/components/ui/overlay";
 import { ConfigErrorScreen, RootErrorBoundary } from "@/components/admin/ConfigErrorScreen";
+import { DemoBanner } from "@/components/admin/DemoBanner";
 import { createQueryClient } from "@/lib/query-client";
 import { env } from "@/lib/env";
 import { SessionProvider } from "@/providers/SessionProvider";
@@ -18,6 +19,7 @@ export default function App() {
 
   return (
     <RootErrorBoundary>
+      <DemoBanner />
       <QueryClientProvider client={queryClient}>
         <TooltipProvider>
           <BrowserRouter>

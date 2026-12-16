@@ -9,3 +9,6 @@ interface ImportMetaEnv {
 interface ImportMeta {
   readonly env: ImportMetaEnv;
 }
+
+/** Set by vite.config.ts: true only for demo builds. Lets the bundler drop demo code from REST builds. */
+declare const __ADMINX_DEMO__: boolean;

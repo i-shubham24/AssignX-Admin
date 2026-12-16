@@ -1,5 +1,5 @@
 import { cn } from "@/lib/cn";
-import { PROJECT_STATUS_META, ROLE_META, URGENCY_META, type Tone } from "@/lib/config";
+import { PROJECT_STATUS_META, ROLE_META, URGENCY_META, humanizeCode, type Tone } from "@/lib/config";
 import type { CategorySlug, ProjectStatus, Urgency, UserRole } from "@/types/domain";
 
 const TONE: Record<Tone, string> = {
@@ -56,7 +56,8 @@ export function Pill({
 }
 
 export function StatusPill({ status, className }: { status: ProjectStatus; className?: string }) {
-  const s = PROJECT_STATUS_META[status];
+  // A status AdminX doesn't know is shown as-is in a neutral pill, never a crash.
+  const s = PROJECT_STATUS_META[status] ?? { label: humanizeCode(String(status ?? "")), tone: "neutral" as const };
   return (
     <Pill tone={s.tone} className={className}>
       {s.label}
@@ -66,7 +67,7 @@ export function StatusPill({ status, className }: { status: ProjectStatus; class
 
 export function UrgencyPill({ urgency, hideStandard = false }: { urgency: Urgency; hideStandard?: boolean }) {
   if (hideStandard && urgency === "standard") return null;
-  const u = URGENCY_META[urgency];
+  const u = URGENCY_META[urgency] ?? { label: humanizeCode(String(urgency ?? "")), tone: "neutral" as const };
   return (
     <Pill tone={u.tone} dot={false} className="text-[10.5px] uppercase tracking-[0.04em]">
       {u.label}
@@ -75,7 +76,7 @@ export function UrgencyPill({ urgency, hideStandard = false }: { urgency: Urgenc
 }
 
 export function RolePill({ role, className }: { role: UserRole; className?: string }) {
-  const r = ROLE_META[role];
+  const r = ROLE_META[role] ?? { label: humanizeCode(String(role ?? "")), tone: "neutral" as const };
   return (
     <Pill tone={r.tone} dot={false} className={className}>
       {r.label}

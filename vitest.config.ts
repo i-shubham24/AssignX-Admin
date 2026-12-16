@@ -3,6 +3,9 @@ import react from "@vitejs/plugin-react";
 import { fileURLToPath, URL } from "node:url";
 
 export default defineConfig({
+  define: {
+    __ADMINX_DEMO__: "true",
+  },
   plugins: [react()],
   resolve: {
     alias: {

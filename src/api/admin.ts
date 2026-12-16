@@ -1,4 +1,5 @@
-import * as db from "@/demo/db";
+import type { AuditFilterInput, LedgerFilterInput, RoleActionInput } from "@/demo/db";
+import { loadDemoDb, type DemoDb } from "@/demo/load";
 import type {
   AnalyticsReport,
   AuditLogEntry,
@@ -22,16 +23,23 @@ import type {
   UserRole,
 } from "@/types/domain";
 import type { Minor } from "@/lib/money";
+import { adaptLedgerDetail, adaptLedgerPage, adaptOverview, adaptPersonDetail } from "./adapters";
 import { DELETE, GET, POST, PUT, call, newIdempotencyKey } from "./client";
+
+/** Runs a demo-store function, loading the store on first use. Never reached in REST builds. */
+const demo =
+  <T>(fn: (db: DemoDb) => T) =>
+  async (): Promise<T> =>
+    fn(await loadDemoDb());
 
 /* 1. Overview ------------------------------------------------------------ */
 
 export const fetchOverview = () =>
-  call<OverviewSnapshot>(GET("/api/v1/admin/overview"), () => db.getOverview());
+  call<OverviewSnapshot>(GET("/api/v1/admin/overview"), demo((db) => db.getOverview())).then(adaptOverview);
 
 /* 2. Audit Log (Strictly read-only: NO update or delete API exists) ------ */
 
-export const fetchAuditLogs = (filters: db.AuditFilterInput = {}) => {
+export const fetchAuditLogs = (filters: AuditFilterInput = {}) => {
   const qs = new URLSearchParams();
   if (filters.actorId && filters.actorId !== "ALL") qs.set("actorId", filters.actorId);
   if (filters.role && filters.role !== "ALL") qs.set("role", filters.role);
@@ -45,30 +53,31 @@ export const fetchAuditLogs = (filters: db.AuditFilterInput = {}) => {
 
   return call<{ items: AuditLogEntry[]; nextCursor: string | null; total: number }>(
     GET(`/api/v1/admin/audit?${qs.toString()}`),
-    () => db.listAuditLogs(filters),
+    demo((db) => db.listAuditLogs(filters)),
   );
 };
 
 /* 3. Roles --------------------------------------------------------------- */
 
 export const fetchStaff = () =>
-  call<DirectoryUser[]>(GET("/api/v1/admin/roles"), () => db.listStaff());
+  call<DirectoryUser[]>(GET("/api/v1/admin/roles"), demo((db) => db.listStaff()));
 
-export const mutateRole = (input: db.RoleActionInput, actorId: string) =>
+export const mutateRole = (input: RoleActionInput, actorId: string) =>
   call<DirectoryUser>(
     POST("/api/v1/admin/roles"),
-    () => db.mutateRole(input, actorId),
+    demo((db) => db.mutateRole(input, actorId)),
     { body: input, idempotencyKey: newIdempotencyKey("role") },
   );
 
 /* 4. Configuration ------------------------------------------------------- */
 
 export const fetchConfigs = () =>
-  call<ConfigEntry[]>(GET("/api/v1/admin/config"), () => db.listConfigs());
+  call<ConfigEntry[]>(GET("/api/v1/admin/config"), demo((db) => db.listConfigs()));
 
 export const fetchConfigHistory = (key: ConfigKey) =>
-  call<ConfigHistoryEntry[]>(GET(`/api/v1/admin/config/${encodeURIComponent(key)}/history`), () =>
-    db.getConfigHistory(key),
+  call<ConfigHistoryEntry[]>(
+    GET(`/api/v1/admin/config/${encodeURIComponent(key)}/history`),
+    demo((db) => db.getConfigHistory(key)),
   );
 
 export const updateConfigKey = <K extends ConfigKey>(
@@ -78,13 +87,13 @@ export const updateConfigKey = <K extends ConfigKey>(
 ) =>
   call<ConfigEntry<K>>(
     PUT(`/api/v1/admin/config/${encodeURIComponent(key)}`),
-    () => db.updateConfig(key, input, actorId),
+    demo((db) => db.updateConfig(key, input, actorId)),
     { body: input },
   );
 
 /* 5. Projects Ledger (Read-only) ----------------------------------------- */
 
-export const fetchLedgerProjects = (filters: db.LedgerFilterInput = {}) => {
+export const fetchLedgerProjects = (filters: LedgerFilterInput = {}) => {
   const qs = new URLSearchParams();
   if (filters.q) qs.set("q", filters.q);
   if (filters.status && filters.status !== "ALL") qs.set("status", filters.status);
@@ -95,14 +104,15 @@ export const fetchLedgerProjects = (filters: db.LedgerFilterInput = {}) => {
 
   return call<{ items: ProjectLedgerRow[]; total: number; page: number; pageSize: number }>(
     GET(`/api/v1/admin/ledger?${qs.toString()}`),
-    () => db.listLedgerProjects(filters),
-  );
+    demo((db) => db.listLedgerProjects(filters)),
+  ).then(adaptLedgerPage);
 };
 
 export const fetchLedgerProjectDetail = (projectId: string) =>
-  call<ProjectLedgerDetail>(GET(`/api/v1/admin/ledger/${encodeURIComponent(projectId)}`), () =>
-    db.getLedgerProjectDetail(projectId),
-  );
+  call<ProjectLedgerDetail>(
+    GET(`/api/v1/admin/ledger/${encodeURIComponent(projectId)}`),
+    demo((db) => db.getLedgerProjectDetail(projectId)),
+  ).then(adaptLedgerDetail);
 
 /* 6. Bans & Blacklist ---------------------------------------------------- */
 
@@ -112,12 +122,12 @@ export const executeBanAction = (
 ) =>
   call<{ user: DirectoryUser; payoutQueuedInr: Minor | null; affectedProjects: number }>(
     POST("/api/v1/admin/ban"),
-    () => db.banUser(input, actorId),
+    demo((db) => db.banUser(input, actorId)),
     { body: input, idempotencyKey: newIdempotencyKey("ban") },
   );
 
 export const fetchBlacklist = () =>
-  call<BlacklistEntry[]>(GET("/api/v1/admin/blacklist"), () => db.listBlacklist());
+  call<BlacklistEntry[]>(GET("/api/v1/admin/blacklist"), demo((db) => db.listBlacklist()));
 
 export const addBlacklistEntry = (
   input: { hashType: "pan" | "phone" | "bank"; rawIdentifier: string; reason: string },
@@ -125,14 +135,14 @@ export const addBlacklistEntry = (
 ) =>
   call<BlacklistEntry>(
     POST("/api/v1/admin/blacklist"),
-    () => db.addBlacklistEntry(input, actorId),
+    demo((db) => db.addBlacklistEntry(input, actorId)),
     { body: input },
   );
 
 export const removeBlacklistEntry = (id: string, reason: string, actorId: string) =>
   call<void>(
     DELETE(`/api/v1/admin/blacklist/${encodeURIComponent(id)}`),
-    () => db.removeBlacklistEntry(id, reason, actorId),
+    demo((db) => db.removeBlacklistEntry(id, reason, actorId)),
     { body: { reason } },
   );
 
@@ -140,11 +150,11 @@ export const removeBlacklistEntry = (id: string, reason: string, actorId: string
 
 export const fetchPnlReport = (params: { from: string; to: string; groupBy: PnlGroupBy }) => {
   const qs = new URLSearchParams({ from: params.from, to: params.to, groupBy: params.groupBy });
-  return call<PnlReport>(GET(`/api/v1/admin/pnl?${qs.toString()}`), () => db.getPnlReport(params));
+  return call<PnlReport>(GET(`/api/v1/admin/pnl?${qs.toString()}`), demo((db) => db.getPnlReport(params)));
 };
 
 export const fetchManualPnlEntries = () =>
-  call(GET("/api/v1/admin/pnl/manual-entries"), () => db.listManualPnlEntries());
+  call(GET("/api/v1/admin/pnl/manual-entries"), demo((db) => db.listManualPnlEntries()));
 
 export const updateManualPnl = (
   input: { period: string; salariesInrMinor: Minor; otherOpexInrMinor: Minor; reason: string },
@@ -152,7 +162,7 @@ export const updateManualPnl = (
 ) =>
   call(
     PUT("/api/v1/admin/pnl/manual-entries"),
-    () => db.updateManualPnl(input, actorId),
+    demo((db) => db.updateManualPnl(input, actorId)),
     { body: input },
   );
 
@@ -165,13 +175,14 @@ export const startExportJob = (
   const qs = new URLSearchParams({ from: params.from, to: params.to, format: params.format });
   return call<ExportJob>(
     GET(`/api/v1/admin/exports/${encodeURIComponent(params.type)}?${qs.toString()}`),
-    () => db.startExportJob(params, actorId),
+    demo((db) => db.startExportJob(params, actorId)),
   );
 };
 
 export const pollExportJob = (exportId: string) =>
-  call<ExportJob>(GET(`/api/v1/admin/exports/jobs/${encodeURIComponent(exportId)}`), () =>
-    db.pollExportJob(exportId),
+  call<ExportJob>(
+    GET(`/api/v1/admin/exports/jobs/${encodeURIComponent(exportId)}`),
+    demo((db) => db.pollExportJob(exportId)),
   );
 
 /* 9. People Directory (No PII in URL query strings) ---------------------- */
@@ -187,7 +198,7 @@ export const searchPeople = (params: {
     // Email / phone searches travel in POST body so PII never enters URLs or server access logs.
     return call<{ items: DirectoryUser[]; total: number; page: number; pageSize: number }>(
       POST("/api/v1/admin/people/search"),
-      () => db.listPeople(params),
+      demo((db) => db.listPeople(params)),
       { body: params },
     );
   }
@@ -197,19 +208,20 @@ export const searchPeople = (params: {
   if (params.page) qs.set("page", String(params.page));
   return call<{ items: DirectoryUser[]; total: number; page: number; pageSize: number }>(
     GET(`/api/v1/admin/people?${qs.toString()}`),
-    () => db.listPeople(params),
+    demo((db) => db.listPeople(params)),
   );
 };
 
 export const fetchPersonDetail = (userId: string) =>
-  call<PersonDetail>(GET(`/api/v1/admin/people/${encodeURIComponent(userId)}`), () =>
-    db.getPersonDetail(userId),
-  );
+  call<PersonDetail>(
+    GET(`/api/v1/admin/people/${encodeURIComponent(userId)}`),
+    demo((db) => db.getPersonDetail(userId)),
+  ).then(adaptPersonDetail);
 
 export const unmaskPersonPii = (userId: string, reason: string, actorId: string) =>
   call<PersonPiiReveal>(
     POST(`/api/v1/admin/people/${encodeURIComponent(userId)}/unmask-pii`),
-    () => db.unmaskPersonPii(userId, reason, actorId),
+    demo((db) => db.unmaskPersonPii(userId, reason, actorId)),
     { body: { reason } },
   );
 
@@ -217,7 +229,8 @@ export const unmaskPersonPii = (userId: string, reason: string, actorId: string)
 
 export const fetchAnalytics = (params: { brand: BrandKey; from: string; to: string }) => {
   const qs = new URLSearchParams({ from: params.from, to: params.to, brand: params.brand });
-  return call<AnalyticsReport>(GET(`/api/v1/admin/analytics/funnel?${qs.toString()}`), () =>
-    db.getAnalyticsReport(params),
+  return call<AnalyticsReport>(
+    GET(`/api/v1/admin/analytics/funnel?${qs.toString()}`),
+    demo((db) => db.getAnalyticsReport(params)),
   );
 };

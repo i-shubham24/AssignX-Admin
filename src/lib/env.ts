@@ -24,17 +24,9 @@ function detectPrivilegedKey(name: string, value: string): string | null {
 
 export type BackendMode = "demo" | "rest";
 
-const rawMode = (import.meta.env.VITE_BACKEND_MODE ?? "").trim().toLowerCase();
-const backendMode: BackendMode =
-  rawMode === "rest"
-    ? "rest"
-    : rawMode === "demo"
-      ? "demo"
-      : import.meta.env.DEV
-        ? "demo"
-        : "rest";
-
-const demoMode = backendMode === "demo";
+// Decided at build time (see vite.config.ts) so REST builds can drop all demo code.
+const demoMode: boolean = __ADMINX_DEMO__;
+const backendMode: BackendMode = demoMode ? "demo" : "rest";
 const rawApiBaseUrl = (import.meta.env.VITE_API_BASE_URL ?? "").trim().replace(/\/+$/, "");
 const appEnv = (import.meta.env.VITE_APP_ENV ?? (import.meta.env.DEV ? "development" : "production")).trim();
 
