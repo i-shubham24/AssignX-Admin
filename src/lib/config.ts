@@ -2,14 +2,18 @@ import type {
   CategoryConfig,
   CategorySlug,
   DoerLevelRule,
+  LevelDemotionRule,
+  LiveAlertItem,
   ProjectStatus,
   QueueKey,
   SlaTargetConfig,
   StaffRole,
   Urgency,
+  UploadLimitsConfig,
   UrgencyTierConfig,
   UserRole,
 } from "@/types/domain";
+import type { Currency } from "./money";
 import { HOUR, MINUTE } from "./datetime";
 
 export type Tone = "neutral" | "info" | "success" | "warning" | "danger" | "violet" | "primary";
@@ -52,11 +56,15 @@ export const ROLE_META: Record<UserRole, { label: string; short: string; tone: T
 
 export const STAFF_ROLES: readonly StaffRole[] = ["FOUNDER", "ADMIN", "QQD", "SUPERVISOR", "SUPPORT"] as const;
 
+/** Queues whose SLA is the project's own deadline rather than a configured target. */
+export const DEADLINE_QUEUES: ReadonlySet<QueueKey> = new Set<QueueKey>(["active"]);
+
 export const QUEUE_META: Record<QueueKey, { label: string; defaultTargetMinutes: number; defaultEscalateTo: string }> = {
   quote: { label: "Quote queue", defaultTargetMinutes: 30, defaultEscalateTo: "QQD lead (45 min)" },
   assignment: { label: "Supervisor assignment", defaultTargetMinutes: 15, defaultEscalateTo: "QQD lead (30 min)" },
   sourcing: { label: "Doer sourcing", defaultTargetMinutes: 120, defaultEscalateTo: "Open pool, then supervisor" },
-  active: { label: "Active work", defaultTargetMinutes: 2880, defaultEscalateTo: "Support on flag / 48h stale" },
+  // PRD 5.2: the active queue's SLA is the project deadline, not a fixed number of minutes.
+  active: { label: "Active work", defaultTargetMinutes: 0, defaultEscalateTo: "Support on flag" },
   qc: { label: "Quality check", defaultTargetMinutes: 240, defaultEscalateTo: "QQD (8 h)" },
   disbursement: { label: "Disbursement", defaultTargetMinutes: 1440, defaultEscalateTo: "QQD lead (24 h)" },
   held_messages: { label: "Held messages", defaultTargetMinutes: 15, defaultEscalateTo: "QQD / Support (30 min alert)" },
@@ -69,31 +77,66 @@ export const DEFAULT_REVENUE_SPLIT = {
   platformPct: 34,
 } as const;
 
+/** FND-006 `tds`: 194J, 10% once cumulative FY payments pass Rs 50,000 (PM decision). */
 export const DEFAULT_TDS_CONFIG = {
   section: "194J",
   ratePct: 10,
-  thresholdInrPaise: 50_000_00,
+  annualThresholdInrMinor: 50_000_00,
 } as const;
 
+/** FND-006 `reserve`. */
 export const DEFAULT_RESERVE_CONFIG = {
   pct: 10,
   holdDays: 90,
 } as const;
 
-export const DEFAULT_REFERRAL_CONFIG = {
-  clientCreditInrPaise: 500_00,
-  doerBonusInrPaise: 150_00,
-  doerBonusMinInrPaise: 100_00,
-  doerBonusMaxInrPaise: 200_00,
-} as const;
+/** FND-006 `doerReferral.bonusInrMinor`: Rs 100 to Rs 200, default Rs 100. */
+export const DOER_REFERRAL_BONUS_MIN_INR_MINOR = 100_00;
+export const DOER_REFERRAL_BONUS_MAX_INR_MINOR = 200_00;
+export const DEFAULT_DOER_REFERRAL_BONUS_INR_MINOR = 100_00;
 
+/** FND-006 `credits.referralAmountInrMinor`. The PRD gives no default; this is a demo value. */
+export const DEMO_CLIENT_REFERRAL_CREDIT_INR_MINOR = 500_00;
+
+/** FND-006 `credits.capPct`. */
 export const DEFAULT_CREDIT_CAP_PCT = 30;
 
+/** FND-006 `levels`. */
 export const DEFAULT_DOER_LEVELS: DoerLevelRule[] = [
-  { level: 1, minProjects: 0, minRating: null, legacyPrdCutPct: 35 },
-  { level: 2, minProjects: 10, minRating: 4.0, legacyPrdCutPct: 45 },
-  { level: 3, minProjects: 30, minRating: 4.0, legacyPrdCutPct: 55 },
+  { level: 1, minProjects: 0, minRating: null, cutPct: 35 },
+  { level: 2, minProjects: 10, minRating: 4.0, cutPct: 45 },
+  { level: 3, minProjects: 30, minRating: 4.0, cutPct: 55 },
 ];
+
+/** FND-006 level demotion rule. */
+export const DEFAULT_LEVEL_DEMOTION: LevelDemotionRule = { avgBelow: 3.5, window: 10 };
+
+/** FND-006 single-number keys. */
+export const DEFAULT_DOER_CONCURRENCY_CAP = 3;
+export const DEFAULT_OFFER_EXPIRY_MINUTES = 120;
+export const DEFAULT_FREE_REVISIONS = 3;
+export const DEFAULT_MAX_FLAGS = 3;
+
+/** FND-006 `uploads`: PRD 8.3, max 8 files, 25 MB each, 100 MB total. */
+export const DEFAULT_UPLOAD_LIMITS: UploadLimitsConfig = {
+  maxFiles: 8,
+  maxFileBytes: 26_214_400,
+  maxTotalBytes: 104_857_600,
+  // The PRD does not list file types. Demo list only; the backend seeds the real one.
+  mimeAllowlist: [
+    "application/pdf",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    "image/png",
+    "image/jpeg",
+    "application/zip",
+    "text/plain",
+  ],
+};
+
+/** FND-006 `currencies`. Quotes are INR only for now (PM decision); the list stays configurable. */
+export const DEFAULT_ENABLED_CURRENCIES: Currency[] = ["INR"];
 
 export const DEFAULT_URGENCY_TIERS: UrgencyTierConfig[] = [
   { tier: "standard", label: "Standard", clientDescription: "Our usual pace", guidance: "Base internal rate reference" },
@@ -105,7 +148,6 @@ export const DEFAULT_SLA_TARGETS: SlaTargetConfig[] = [
   { queue: "quote", label: "QQD quote queue", targetMinutes: 30, escalateAfterMinutes: 45, escalateTo: "QQD lead" },
   { queue: "assignment", label: "QQD assignment queue", targetMinutes: 15, escalateAfterMinutes: 30, escalateTo: "QQD lead" },
   { queue: "sourcing", label: "Supervisor sourcing queue", targetMinutes: 120, escalateAfterMinutes: 120, escalateTo: "Open pool, then supervisor executes" },
-  { queue: "active", label: "Supervisor active queue", targetMinutes: 2880, escalateAfterMinutes: 2880, escalateTo: "Support on flag / 48h stale check" },
   { queue: "qc", label: "Supervisor QC queue", targetMinutes: 240, escalateAfterMinutes: 480, escalateTo: "QQD lead" },
   { queue: "disbursement", label: "QQD disbursement queue", targetMinutes: 1440, escalateAfterMinutes: 1440, escalateTo: "QQD lead" },
   { queue: "held_messages", label: "Held message moderation", targetMinutes: 15, escalateAfterMinutes: 30, escalateTo: "QQD on-duty" },
@@ -313,6 +355,36 @@ export function isKnownProjectStatus(status: string): status is ProjectStatus {
 }
 
 /** Readable label for a value AdminX has no label for, e.g. "on_hold" -> "On hold". */
+/** PRD 21.5 alert types in plain words. */
+export const ALERT_TITLE: Record<LiveAlertItem["type"], string> = {
+  identity_exposure: "Client or doer identity exposed",
+  screening_unavailable: "Message screening down for over 60 seconds",
+  webhook_failure_rate: "Payment webhook failures above 1% in 15 minutes",
+  internal_field_leak: "Internal-only field sent to a client or doer",
+  quote_sla_breach: "Quote queue past its 30 minute target",
+  held_queue_age: "Held messages waiting over 30 minutes",
+  disbursement_age: "Payouts waiting over 24 hours",
+  endpoint_error_rate: "Server error rate above 2%",
+  progress_stale_48h: "Active project with no update for 48 hours",
+  file_scan_backlog: "File scan backlog above 50",
+  stalled_no_queue: "Project in no queue",
+};
+
+/** PRD 21.5 severity for each alert type. */
+export const ALERT_SEVERITY: Record<LiveAlertItem["type"], LiveAlertItem["severity"]> = {
+  identity_exposure: "critical",
+  screening_unavailable: "critical",
+  webhook_failure_rate: "critical",
+  internal_field_leak: "critical",
+  quote_sla_breach: "critical",
+  held_queue_age: "high",
+  disbursement_age: "high",
+  endpoint_error_rate: "high",
+  progress_stale_48h: "high",
+  file_scan_backlog: "medium",
+  stalled_no_queue: "critical",
+};
+
 export function humanizeCode(raw: string): string {
   const spaced = raw.replace(/[_-]+/g, " ").trim().toLowerCase();
   return spaced ? spaced.charAt(0).toUpperCase() + spaced.slice(1) : "Unknown";

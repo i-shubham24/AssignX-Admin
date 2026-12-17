@@ -14,140 +14,26 @@ import { CURRENCIES, minorToMajorString, parseMajorToMinor, type Currency } from
 import { getErrorStatus, toUserError } from "@/lib/user-error";
 import { useOperator, useSession } from "@/providers/session";
 import { ReauthDialog } from "@/features/shell/ReauthDialog";
+import { CONFIG_KEYS, CONFIG_META, validateConfigValue } from "@/lib/config-keys";
+import { env } from "@/lib/env";
 import type {
   CategoryConfig,
-  ConfigEntry,
   ConfigKey,
   DoerLevelRule,
+  LevelDemotionRule,
   RateReferenceRow,
-  ReferralConfig,
   ReserveConfig,
   RevenueSplitConfig,
   ScopeBand,
   SlaTargetConfig,
   TdsConfig,
+  UploadLimitsConfig,
   UrgencyTierConfig,
 } from "@/types/domain";
-
-const KEY_TABS: { key: ConfigKey; label: string }[] = [
-  { key: "revenue_split", label: "Revenue split" },
-  { key: "rate_reference", label: "Rate reference" },
-  { key: "doer_levels", label: "Doer levels" },
-  { key: "categories", label: "Categories" },
-  { key: "referral_amounts", label: "Referrals" },
-  { key: "credit_cap_pct", label: "Credit cap" },
-  { key: "urgency_tiers", label: "Urgency tiers" },
-  { key: "sla_targets", label: "SLA targets" },
-  { key: "tds_settings", label: "TDS 194J" },
-  { key: "reserve_settings", label: "Reserve" },
-];
-
-const STEP_UP_CONFIG_KEYS = new Set<ConfigKey>([
-  "revenue_split",
-  "rate_reference",
-  "doer_levels",
-  "referral_amounts",
-  "credit_cap_pct",
-  "tds_settings",
-  "reserve_settings",
-]);
 
 function parseSafeInt(raw: string, fallback = 0): number {
   const n = Number.parseInt(raw, 10);
   return Number.isFinite(n) ? n : fallback;
-}
-
-function validateConfigDraft(key: ConfigKey, raw: unknown): string | null {
-  if (raw === null || raw === undefined) return "Configuration data is not ready yet.";
-  if (key === "revenue_split") {
-    const v = raw as RevenueSplitConfig;
-    if ([v.supervisorPct, v.doerPct, v.platformPct].some((n) => !Number.isFinite(n) || n < 0)) {
-      return "Revenue split percentages cannot be negative.";
-    }
-    if (v.supervisorPct + v.doerPct + v.platformPct !== 100) {
-      return "Supervisor, Doer pool, and AssignX percentages must total 100%.";
-    }
-  } else if (key === "rate_reference") {
-    const rows = raw as RateReferenceRow[];
-    for (const r of rows) {
-      if (!r.category.trim()) return "Every rate reference row must specify a category slug.";
-      if (r.lowMinor < 0 || r.typicalMinor < r.lowMinor || r.highMinor < r.typicalMinor) {
-        return `Rate bounds for ${r.category} (${r.scopeBand}) must satisfy Low <= Typical <= High.`;
-      }
-    }
-  } else if (key === "doer_levels") {
-    const levels = raw as DoerLevelRule[];
-    for (const l of levels) {
-      if (!Number.isFinite(l.minProjects) || l.minProjects < 0) {
-        return `Level ${l.level} minimum completed projects cannot be negative.`;
-      }
-      if (l.minRating !== null && (!Number.isFinite(l.minRating) || l.minRating < 0 || l.minRating > 5)) {
-        return `Level ${l.level} minimum rating must be between 0 and 5.`;
-      }
-    }
-  } else if (key === "categories") {
-    const cats = raw as CategoryConfig[];
-    if (cats.length === 0) return "At least one category must remain configured.";
-    const slugs = new Set<string>();
-    for (const c of cats) {
-      const slug = c.slug.trim();
-      if (!slug) return "Every category requires a non-empty URL slug.";
-      if (slugs.has(slug)) return `Duplicate category slug: ${slug}.`;
-      slugs.add(slug);
-      if (!c.label.trim() || !c.expertLabel.trim()) {
-        return `Category ${slug} requires both display label and expert label.`;
-      }
-    }
-  } else if (key === "referral_amounts") {
-    const v = raw as ReferralConfig;
-    if (v.clientCreditInrPaise < 0) return "Client referral credit cannot be negative.";
-    if (v.doerBonusInrPaise < 100_00 || v.doerBonusInrPaise > 200_00) {
-      return "Doer referral cash bonus must stay between Rs 100 and Rs 200.";
-    }
-  } else if (key === "credit_cap_pct") {
-    const cap = raw as number;
-    if (!Number.isFinite(cap) || cap < 0 || cap > 100) {
-      return "Credit cap must be between 0% and 100%.";
-    }
-  } else if (key === "urgency_tiers") {
-    const tiers = raw as UrgencyTierConfig[];
-    for (const t of tiers) {
-      if (!t.clientDescription.trim() || !t.guidance.trim()) {
-        return `Provide both client-facing copy and internal guidance for ${t.label}.`;
-      }
-    }
-  } else if (key === "sla_targets") {
-    const rows = raw as SlaTargetConfig[];
-    for (const r of rows) {
-      if (!Number.isFinite(r.targetMinutes) || r.targetMinutes < 1) {
-        return `SLA target for ${r.label} must be at least 1 minute.`;
-      }
-      if (!Number.isFinite(r.escalateAfterMinutes) || r.escalateAfterMinutes < 1) {
-        return `Escalation threshold for ${r.label} must be at least 1 minute.`;
-      }
-      if (!r.escalateTo.trim()) {
-        return `Escalation owner for ${r.label} is required.`;
-      }
-    }
-  } else if (key === "tds_settings") {
-    const v = raw as TdsConfig;
-    if (!v.section.trim()) return "TDS section is required.";
-    if (!Number.isFinite(v.ratePct) || v.ratePct < 0 || v.ratePct > 30) {
-      return "TDS rate must be between 0% and 30%.";
-    }
-    if (!Number.isFinite(v.thresholdInrPaise) || v.thresholdInrPaise < 0) {
-      return "TDS annual threshold cannot be negative.";
-    }
-  } else if (key === "reserve_settings") {
-    const v = raw as ReserveConfig;
-    if (!Number.isFinite(v.pct) || v.pct < 0 || v.pct > 50) {
-      return "Reserve percentage must be between 0% and 50%.";
-    }
-    if (!Number.isFinite(v.holdDays) || v.holdDays < 1 || v.holdDays > 365) {
-      return "Reserve hold duration must be between 1 and 365 days.";
-    }
-  }
-  return null;
 }
 
 export default function ConfigPage() {
@@ -156,7 +42,7 @@ export default function ConfigPage() {
   const queryClient = useQueryClient();
   const isFounder = operator.role === "FOUNDER";
 
-  const [activeKey, setActiveKey] = useState<ConfigKey>("revenue_split");
+  const [activeKey, setActiveKey] = useState<ConfigKey>("revenueSplit");
   const [draftState, setDraftState] = useState<{ key: ConfigKey; version: number; value: unknown } | null>(null);
   const [reason, setReason] = useState("");
   const [conflictBanner, setConflictBanner] = useState<string | null>(null);
@@ -178,6 +64,10 @@ export default function ConfigPage() {
   });
 
   const activeEntry = configsQuery.data?.find((c) => c.key === activeKey);
+  const activeMeta = CONFIG_META[activeKey];
+  const canEdit = !activeMeta.founderOnly || isFounder;
+  // The backend DTO has no reason field yet (AX-006), so only the demo store can keep one.
+  const reasonRequired = env.demoMode;
   const categoriesEntry = configsQuery.data?.find((c) => c.key === "categories");
   const configuredCategories = (categoriesEntry?.value as CategoryConfig[] | undefined) ?? [];
 
@@ -212,46 +102,47 @@ export default function ConfigPage() {
         },
         operator.id,
       ),
-    onSuccess: (updated: ConfigEntry) => {
+    onSuccess: (updated) => {
       void queryClient.invalidateQueries({ queryKey: ["admin", "config"] });
       void queryClient.invalidateQueries({ queryKey: ["admin", "audit"] });
-      setDraftState({ key: updated.key, version: updated.version, value: structuredClone(updated.value) });
+      // AX-006 returns { key, version }; the fresh value arrives with the refetch.
+      setDraftState(null);
       setReason("");
       setConfirmOpen(false);
       setConflictBanner(null);
       setSaveError(null);
-      toast.success(`Saved ${updated.label} (v${updated.version}).`);
+      toast.success(`Saved ${CONFIG_META[activeKey].label.toLowerCase()} (version ${updated?.version ?? expectedVersion + 1}).`);
     },
     onError: (err) => {
       const status = getErrorStatus(err);
       if (status === 409) {
         setConflictBanner("Someone changed this. Reload to see their version.");
       }
-      setSaveError(toUserError(err, "Could not save configuration."));
+      setSaveError(toUserError(err, "Could not save this setting."));
       setConfirmOpen(false);
     },
   });
 
   const triggerSave = () => {
     setSaveError(null);
-    if (activeKey === "revenue_split" && !isFounder) {
-      setSaveError("Only the founder can edit the revenue split.");
+    if (!canEdit) {
+      setSaveError(`Only the founder can change ${activeMeta.label.toLowerCase()}.`);
       return;
     }
-    const validationError = validateConfigDraft(activeKey, activeDraft);
+    const validationError = validateConfigValue(activeKey, activeDraft);
     if (validationError) {
       setSaveError(validationError);
       return;
     }
-    if (reason.trim().length < 3) {
-      setSaveError("Enter a short reason before saving.");
+    if (reasonRequired && reason.trim().length < 3) {
+      setSaveError("Say why you're changing this.");
       return;
     }
-    if (activeKey === "revenue_split") {
+    if (activeKey === "revenueSplit") {
       setConfirmOpen(true);
       return;
     }
-    if (STEP_UP_CONFIG_KEYS.has(activeKey) && needsStepUpReauth()) {
+    if (activeMeta.stepUp && needsStepUpReauth()) {
       setReauthOpen(true);
       return;
     }
@@ -270,9 +161,9 @@ export default function ConfigPage() {
   return (
     <div className="space-y-5">
       <PageHeader
-        kicker="Live business rules without code deploys"
+        kicker="Business rules"
         title="Configuration"
-        sub="Every setting is schema-validated, versioned with optimistic concurrency, and recorded in the audit log."
+        sub="Change business rules without a release. Every save keeps the old version and shows up in the audit log."
         actions={
           activeEntry ? (
             <Button variant="outline" onClick={() => setHistoryOpen(true)}>
@@ -283,7 +174,8 @@ export default function ConfigPage() {
       />
 
       <div className="flex flex-wrap gap-1.5 rounded-[14px] bg-pos-muted p-1.5" role="tablist" aria-label="Configuration sections">
-        {KEY_TABS.map((t) => {
+        {CONFIG_KEYS.map((key) => {
+          const t = { key, label: CONFIG_META[key].tab };
           const active = t.key === activeKey;
           return (
             <button
@@ -325,19 +217,24 @@ export default function ConfigPage() {
       ) : null}
 
       <Panel
-        title={activeEntry?.label ?? "Loading configuration"}
+        title={activeMeta.label}
         sub={
           activeEntry
-            ? `Version ${activeEntry.version}, last updated ${formatIstDateTime(activeEntry.updatedAt)} by ${activeEntry.updatedByName}`
+            ? [
+                `Version ${activeEntry.version}`,
+                activeEntry.updatedAt ? `last changed ${formatIstDateTime(activeEntry.updatedAt)}` : null,
+                activeEntry.updatedBy ? `by ${activeEntry.updatedBy}` : null,
+              ]
+                .filter(Boolean)
+                .join(", ")
             : undefined
         }
       >
         {activeEntry && activeDraft !== null ? (
           <div key={`${activeKey}-v${activeEntry.version}`} className="space-y-5">
-            <p className="text-[13px] text-pos-ink/70">{activeEntry.description}</p>
+            <p className="text-[13px] text-pos-ink/70">{activeMeta.description}</p>
 
-            {/* 1. Revenue split */}
-            {activeKey === "revenue_split" ? (
+            {activeKey === "revenueSplit" ? (
               <RevenueSplitEditor
                 value={activeDraft as RevenueSplitConfig}
                 onChange={updateDraft}
@@ -345,8 +242,7 @@ export default function ConfigPage() {
               />
             ) : null}
 
-            {/* 2. Rate reference */}
-            {activeKey === "rate_reference" ? (
+            {activeKey === "rateReference" ? (
               <RateReferenceEditor
                 value={activeDraft as RateReferenceRow[]}
                 onChange={updateDraft}
@@ -354,80 +250,104 @@ export default function ConfigPage() {
               />
             ) : null}
 
-            {/* 3. Doer levels */}
-            {activeKey === "doer_levels" ? (
+            {activeKey === "levels" ? (
               <DoerLevelsEditor value={activeDraft as DoerLevelRule[]} onChange={updateDraft} />
             ) : null}
 
-            {/* 4. Categories */}
+            {activeKey === "levels.demotion" ? (
+              <DemotionEditor value={activeDraft as LevelDemotionRule} onChange={updateDraft} />
+            ) : null}
+
             {activeKey === "categories" ? (
               <CategoriesEditor value={activeDraft as CategoryConfig[]} onChange={updateDraft} />
             ) : null}
 
-            {/* 5. Referral amounts */}
-            {activeKey === "referral_amounts" ? (
-              <ReferralEditor value={activeDraft as ReferralConfig} onChange={updateDraft} />
+            {activeKey === "credits.capPct" ? (
+              <WholeNumberEditor label="Most of a quote payable with credits (%)" hint="Default 30%" min={0} max={100} value={activeDraft as number} onChange={updateDraft} />
             ) : null}
 
-            {/* 6. Credit cap */}
-            {activeKey === "credit_cap_pct" ? (
-              <div className="max-w-xs space-y-2">
-                <Field label="Maximum quote paid via credits (%)" hint="Default: 30%">
-                  {({ id }) => (
-                    <Input
-                      id={id}
-                      type="number"
-                      min={0}
-                      max={100}
-                      value={String(activeDraft as number)}
-                      onChange={(e) => updateDraft(parseSafeInt(e.target.value, 0))}
-                    />
-                  )}
-                </Field>
-              </div>
+            {activeKey === "credits.referralAmountInrMinor" ? (
+              <RupeeEditor label="Client referral credit (INR)" value={activeDraft as number} onChange={updateDraft} />
             ) : null}
 
-            {/* 7. Urgency tiers */}
-            {activeKey === "urgency_tiers" ? (
+            {activeKey === "doerReferral.bonusInrMinor" ? (
+              <RupeeEditor label="Doer referral bonus (INR)" hint="Between Rs 100 and Rs 200" value={activeDraft as number} onChange={updateDraft} />
+            ) : null}
+
+            {activeKey === "urgency" ? (
               <UrgencyEditor value={activeDraft as UrgencyTierConfig[]} onChange={updateDraft} />
             ) : null}
 
-            {/* 8. SLA targets */}
-            {activeKey === "sla_targets" ? (
+            {activeKey === "sla" ? (
               <SlaEditor value={activeDraft as SlaTargetConfig[]} onChange={updateDraft} />
             ) : null}
 
-            {/* 9. TDS settings */}
-            {activeKey === "tds_settings" ? (
+            {activeKey === "tds" ? (
               <TdsEditor value={activeDraft as TdsConfig} onChange={updateDraft} />
             ) : null}
 
-            {/* 10. Reserve settings */}
-            {activeKey === "reserve_settings" ? (
+            {activeKey === "reserve" ? (
               <ReserveEditor value={activeDraft as ReserveConfig} onChange={updateDraft} />
+            ) : null}
+
+            {activeKey === "doer.concurrencyCap" ? (
+              <WholeNumberEditor label="Active projects per doer" hint="Default 3" min={1} max={20} value={activeDraft as number} onChange={updateDraft} />
+            ) : null}
+
+            {activeKey === "offer.expiryMinutes" ? (
+              <WholeNumberEditor label="Minutes to accept an offer" hint="Default 120" min={5} max={10080} value={activeDraft as number} onChange={updateDraft} />
+            ) : null}
+
+            {activeKey === "revisions.free" ? (
+              <WholeNumberEditor label="Free revision rounds" hint="Default 3" min={0} max={20} value={activeDraft as number} onChange={updateDraft} />
+            ) : null}
+
+            {activeKey === "flags.max" ? (
+              <WholeNumberEditor label="Flags per project" hint="Default 3" min={1} max={20} value={activeDraft as number} onChange={updateDraft} />
+            ) : null}
+
+            {activeKey === "uploads" ? (
+              <UploadsEditor value={activeDraft as UploadLimitsConfig} onChange={updateDraft} />
+            ) : null}
+
+            {activeKey === "currencies" ? (
+              <CurrenciesEditor value={activeDraft as Currency[]} onChange={updateDraft} disabled={!isFounder} />
             ) : null}
 
             <div className="border-t border-pos-line pt-4">
               <div className="grid grid-cols-1 items-end gap-4 sm:grid-cols-[1fr_auto]">
-                <Field label="Reason for change" required error={saveError}>
-                  {({ id, describedBy, invalid }) => (
-                    <Input
-                      id={id}
-                      placeholder="Explain why this business rule is changing (logged to audit)"
-                      value={reason}
-                      onChange={(e) => setReason(e.target.value)}
-                      aria-describedby={describedBy}
-                      aria-invalid={invalid}
-                    />
-                  )}
-                </Field>
+                {reasonRequired ? (
+                  <Field label="Why are you changing this?" required error={saveError}>
+                    {({ id, describedBy, invalid }) => (
+                      <Input
+                        id={id}
+                        placeholder="Shown in the audit log"
+                        value={reason}
+                        onChange={(e) => setReason(e.target.value)}
+                        aria-describedby={describedBy}
+                        aria-invalid={invalid}
+                      />
+                    )}
+                  </Field>
+                ) : (
+                  <div className="space-y-1">
+                    <p className="text-xs text-pos-ink/60">
+                      The audit log records who changed what and the old and new values.
+                    </p>
+                    {saveError ? (
+                      <p role="alert" className="text-xs font-medium text-danger-ink">
+                        {saveError}
+                      </p>
+                    ) : null}
+                  </div>
+                )}
                 <Button
                   variant="primary"
                   onClick={triggerSave}
                   loading={saveMutation.isPending}
-                  disabled={activeKey === "revenue_split" && !isFounder}
+                  disabled={!canEdit}
                 >
-                  <Save className="h-4 w-4" /> Save v{expectedVersion + 1}
+                  <Save className="h-4 w-4" /> Save as version {expectedVersion + 1}
                 </Button>
               </div>
             </div>
@@ -441,8 +361,8 @@ export default function ConfigPage() {
       <Dialog open={historyOpen} onOpenChange={setHistoryOpen}>
         <DialogContent
           wide
-          title={`Version history: ${activeEntry?.label ?? activeKey}`}
-          description="Every configuration save writes an immutable version snapshot."
+          title={`Version history: ${activeMeta.label}`}
+          description="Every save keeps a copy of the old version."
         >
           {historyQuery.isLoading ? (
             <div className="skeleton h-32 w-full" />
@@ -454,11 +374,12 @@ export default function ConfigPage() {
                 <li key={h.id} className="rounded-[12px] border border-pos-line bg-pos-muted/40 p-3.5 text-xs">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-semibold text-pos-ink">
-                      v{h.version} by {h.updatedByName}
+                      Version {h.version}
+                      {h.updatedBy ? ` by ${h.updatedBy}` : ""}
                     </span>
-                    <span className="text-pos-ink/55">{formatIstDateTime(h.updatedAt)}</span>
+                    <span className="text-pos-ink/55">{h.updatedAt ? formatIstDateTime(h.updatedAt) : ""}</span>
                   </div>
-                  <p className="mt-1 text-pos-ink/80">{h.reason}</p>
+                  {h.reason ? <p className="mt-1 text-pos-ink/80">{h.reason}</p> : null}
                   <div className="mt-2 grid grid-cols-1 gap-2 md:grid-cols-2">
                     <pre className="max-h-36 overflow-auto rounded bg-pos-surface p-2 font-mono text-[11px]">
                       Before: {JSON.stringify(h.beforeValue, null, 2)}
@@ -503,7 +424,7 @@ export default function ConfigPage() {
       <ReauthDialog
         open={reauthOpen}
         onOpenChange={setReauthOpen}
-        actionLabel={`Update ${activeEntry?.label ?? "configuration"}`}
+        actionLabel={`change ${activeMeta.label.toLowerCase()}`}
         onVerified={() => saveMutation.mutate()}
       />
     </div>
@@ -525,7 +446,7 @@ function RevenueSplitEditor({
   return (
     <div className="space-y-4">
       <Note tone="sky">
-        Override note: Decisions set the split to 33% Supervisor, 33% Doer pool, and 34% AssignX on the full quote (replacing the PRD 2.4 tiered 35/45/55% doer cut and salaried supervisors). Only the Founder can change this.
+        Each quote is split 33% supervisor, 33% doer pool and 34% AssignX. This replaces the PRD's per-level doer cut (35, 45 and 55%) and salaried supervisors. Only the founder can change it.
       </Note>
       <div className="grid max-w-xl grid-cols-1 gap-3 sm:grid-cols-3">
         <Field label="Supervisor (%)">
@@ -719,7 +640,7 @@ function DoerLevelsEditor({
   return (
     <div className="space-y-3">
       <Note tone="muted">
-        PRD level percentage fields are kept read-only because active project payouts follow the 33/33/34 revenue split until the PM changes it.
+        The PRD's per-level doer cut is shown but can't be edited here: payouts follow the 33 / 33 / 34 split until the PM changes it.
       </Note>
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         {value.map((lvl, idx) => (
@@ -727,7 +648,7 @@ function DoerLevelsEditor({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-semibold text-pos-ink">Level {lvl.level}</span>
               <Pill tone="neutral" dot={false}>
-                PRD {lvl.legacyPrdCutPct}%: Not used: split is 33/33/34
+                PRD cut {lvl.cutPct}%, not used while the split is 33 / 33 / 34
               </Pill>
             </div>
             <Field label="Minimum completed projects">
@@ -1004,33 +925,192 @@ function CategoriesEditor({
   );
 }
 
-function ReferralEditor({ value, onChange }: { value: ReferralConfig; onChange: (v: ReferralConfig) => void }) {
+function WholeNumberEditor({
+  label,
+  hint,
+  min,
+  max,
+  value,
+  onChange,
+}: {
+  label: string;
+  hint?: string;
+  min: number;
+  max: number;
+  value: number;
+  onChange: (v: number) => void;
+}) {
+  return (
+    <div className="max-w-xs">
+      <Field label={label} hint={hint}>
+        {({ id }) => (
+          <Input
+            id={id}
+            type="number"
+            min={min}
+            max={max}
+            step={1}
+            value={String(value)}
+            onChange={(e) => onChange(parseSafeInt(e.target.value, min))}
+          />
+        )}
+      </Field>
+    </div>
+  );
+}
+
+function RupeeEditor({
+  label,
+  hint,
+  value,
+  onChange,
+}: {
+  label: string;
+  hint?: string;
+  value: number;
+  onChange: (v: number) => void;
+}) {
+  return (
+    <div className="max-w-xs">
+      <Field label={label} hint={hint}>
+        {({ id }) => (
+          <Input
+            id={id}
+            inputMode="decimal"
+            defaultValue={minorToMajorString(value)}
+            onBlur={(e) => {
+              const m = parseMajorToMinor(e.target.value);
+              if (m !== null) onChange(m);
+            }}
+          />
+        )}
+      </Field>
+    </div>
+  );
+}
+
+function DemotionEditor({ value, onChange }: { value: LevelDemotionRule; onChange: (v: LevelDemotionRule) => void }) {
   return (
     <div className="grid max-w-xl grid-cols-1 gap-4 sm:grid-cols-2">
-      <Field label="Client referral credit (INR)">
+      <Field label="Average rating below" hint="Default 3.5">
         {({ id }) => (
           <Input
             id={id}
-            defaultValue={minorToMajorString(value.clientCreditInrPaise)}
-            onBlur={(e) => {
-              const m = parseMajorToMinor(e.target.value);
-              if (m !== null) onChange({ ...value, clientCreditInrPaise: m });
+            type="number"
+            step="0.1"
+            min={0}
+            max={5}
+            value={String(value.avgBelow)}
+            onChange={(e) => {
+              const n = Number.parseFloat(e.target.value);
+              onChange({ ...value, avgBelow: Number.isFinite(n) ? n : 0 });
             }}
           />
         )}
       </Field>
-      <Field label="Doer referral bonus (INR)" hint="Allowed range: Rs 100 to Rs 200">
+      <Field label="Over the last N rated projects" hint="Default 10">
         {({ id }) => (
           <Input
             id={id}
-            defaultValue={minorToMajorString(value.doerBonusInrPaise)}
-            onBlur={(e) => {
-              const m = parseMajorToMinor(e.target.value);
-              if (m !== null) onChange({ ...value, doerBonusInrPaise: m });
-            }}
+            type="number"
+            min={1}
+            max={100}
+            value={String(value.window)}
+            onChange={(e) => onChange({ ...value, window: parseSafeInt(e.target.value, 1) })}
           />
         )}
       </Field>
+    </div>
+  );
+}
+
+const MB = 1024 * 1024;
+
+function UploadsEditor({ value, onChange }: { value: UploadLimitsConfig; onChange: (v: UploadLimitsConfig) => void }) {
+  return (
+    <div className="space-y-4">
+      <div className="grid max-w-2xl grid-cols-1 gap-4 sm:grid-cols-3">
+        <Field label="Files per upload" hint="PRD: 8">
+          {({ id }) => (
+            <Input
+              id={id}
+              type="number"
+              min={1}
+              max={50}
+              value={String(value.maxFiles)}
+              onChange={(e) => onChange({ ...value, maxFiles: parseSafeInt(e.target.value, 1) })}
+            />
+          )}
+        </Field>
+        <Field label="Size per file (MB)" hint="PRD: 25 MB">
+          {({ id }) => (
+            <Input
+              id={id}
+              type="number"
+              min={1}
+              value={String(Math.round(value.maxFileBytes / MB))}
+              onChange={(e) => onChange({ ...value, maxFileBytes: parseSafeInt(e.target.value, 1) * MB })}
+            />
+          )}
+        </Field>
+        <Field label="Total size (MB)" hint="PRD: 100 MB">
+          {({ id }) => (
+            <Input
+              id={id}
+              type="number"
+              min={1}
+              value={String(Math.round(value.maxTotalBytes / MB))}
+              onChange={(e) => onChange({ ...value, maxTotalBytes: parseSafeInt(e.target.value, 1) * MB })}
+            />
+          )}
+        </Field>
+      </div>
+      <Field label="Allowed file types" hint="One per line, for example application/pdf">
+        {({ id }) => (
+          <Textarea
+            id={id}
+            rows={6}
+            className="font-mono text-xs"
+            value={value.mimeAllowlist.join("\n")}
+            onChange={(e) =>
+              onChange({
+                ...value,
+                mimeAllowlist: e.target.value
+                  .split("\n")
+                  .map((m) => m.trim())
+                  .filter(Boolean),
+              })
+            }
+          />
+        )}
+      </Field>
+    </div>
+  );
+}
+
+function CurrenciesEditor({
+  value,
+  onChange,
+  disabled,
+}: {
+  value: Currency[];
+  onChange: (v: Currency[]) => void;
+  disabled: boolean;
+}) {
+  return (
+    <div className="space-y-3">
+      <Note tone="sky">Quotes are INR only for now. Turn on another currency only after the PM agrees.</Note>
+      <div className="flex flex-wrap gap-4">
+        {CURRENCIES.map((c) => (
+          <Checkbox
+            key={c}
+            label={c}
+            checked={value.includes(c)}
+            disabled={disabled || c === "INR"}
+            onChange={(checked) => onChange(checked ? [...value, c] : value.filter((x) => x !== c))}
+          />
+        ))}
+      </div>
     </div>
   );
 }
@@ -1148,7 +1228,7 @@ function TdsEditor({ value, onChange }: { value: TdsConfig; onChange: (v: TdsCon
   return (
     <div className="space-y-3">
       <Note tone="sky">
-        FY 2025-26 statutory threshold under Section 194J is Rs 50,000 per doer per financial year (changed from Rs 30,000).
+        Under section 194J, TDS starts once a doer's payments in a financial year pass Rs 50,000 (raised from Rs 30,000 in FY 2025-26).
       </Note>
       <div className="grid max-w-xl grid-cols-1 gap-3 sm:grid-cols-3">
         <Field label="Section">
@@ -1170,10 +1250,10 @@ function TdsEditor({ value, onChange }: { value: TdsConfig; onChange: (v: TdsCon
           {({ id }) => (
             <Input
               id={id}
-              defaultValue={minorToMajorString(value.thresholdInrPaise)}
+              defaultValue={minorToMajorString(value.annualThresholdInrMinor)}
               onBlur={(e) => {
                 const m = parseMajorToMinor(e.target.value);
-                if (m !== null) onChange({ ...value, thresholdInrPaise: m });
+                if (m !== null) onChange({ ...value, annualThresholdInrMinor: m });
               }}
             />
           )}

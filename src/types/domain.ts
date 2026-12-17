@@ -177,21 +177,21 @@ export interface DoerLevelRule {
   level: DoerLevel;
   minProjects: number;
   minRating: number | null;
-  /** PRD 2.4 legacy % kept read-only until PM changes revenue split override. */
-  legacyPrdCutPct: number;
+  /** PRD 2.4 doer cut. Kept read-only while the PM's 33 / 33 / 34 split is in force. */
+  cutPct: number;
+}
+
+export interface LevelDemotionRule {
+  /** Demote when the average rating over the window drops below this. */
+  avgBelow: number;
+  /** Number of most recent rated projects in the window. */
+  window: number;
 }
 
 export interface RevenueSplitConfig {
   supervisorPct: number;
   doerPct: number;
   platformPct: number;
-}
-
-export interface ReferralConfig {
-  clientCreditInrPaise: Minor;
-  doerBonusInrPaise: Minor;
-  doerBonusMinInrPaise: Minor;
-  doerBonusMaxInrPaise: Minor;
 }
 
 export type Urgency = "standard" | "express" | "urgent";
@@ -221,63 +221,92 @@ export interface SlaTargetConfig {
   escalateTo: string;
 }
 
+/** FND-006 `tds`. */
 export interface TdsConfig {
   section: string;
   ratePct: number;
-  thresholdInrPaise: Minor;
+  annualThresholdInrMinor: Minor;
 }
 
+/** FND-006 `reserve`. */
 export interface ReserveConfig {
   pct: number;
   holdDays: number;
 }
 
+/** FND-006 `uploads`. */
+export interface UploadLimitsConfig {
+  maxFiles: number;
+  maxFileBytes: number;
+  maxTotalBytes: number;
+  mimeAllowlist: string[];
+}
+
+/**
+ * Config keys. Names follow FND-006 exactly. `revenueSplit`, `urgency` and `levels.demotion`
+ * are not in FND-006 yet and are listed in docs/BACKEND-ASKS.md as proposed additions.
+ */
 export type ConfigKey =
-  | "rate_reference"
-  | "doer_levels"
-  | "revenue_split"
-  | "referral_amounts"
-  | "credit_cap_pct"
-  | "urgency_tiers"
-  | "sla_targets"
+  | "revenueSplit"
+  | "rateReference"
+  | "levels"
+  | "levels.demotion"
   | "categories"
-  | "tds_settings"
-  | "reserve_settings";
+  | "credits.capPct"
+  | "credits.referralAmountInrMinor"
+  | "doerReferral.bonusInrMinor"
+  | "urgency"
+  | "sla"
+  | "tds"
+  | "reserve"
+  | "doer.concurrencyCap"
+  | "offer.expiryMinutes"
+  | "revisions.free"
+  | "flags.max"
+  | "uploads"
+  | "currencies";
 
 export interface ConfigValueMap {
-  rate_reference: RateReferenceRow[];
-  doer_levels: DoerLevelRule[];
-  revenue_split: RevenueSplitConfig;
-  referral_amounts: ReferralConfig;
-  credit_cap_pct: number;
-  urgency_tiers: UrgencyTierConfig[];
-  sla_targets: SlaTargetConfig[];
+  revenueSplit: RevenueSplitConfig;
+  rateReference: RateReferenceRow[];
+  levels: DoerLevelRule[];
+  "levels.demotion": LevelDemotionRule;
   categories: CategoryConfig[];
-  tds_settings: TdsConfig;
-  reserve_settings: ReserveConfig;
+  "credits.capPct": number;
+  "credits.referralAmountInrMinor": Minor;
+  "doerReferral.bonusInrMinor": Minor;
+  urgency: UrgencyTierConfig[];
+  sla: SlaTargetConfig[];
+  tds: TdsConfig;
+  reserve: ReserveConfig;
+  "doer.concurrencyCap": number;
+  "offer.expiryMinutes": number;
+  "revisions.free": number;
+  "flags.max": number;
+  uploads: UploadLimitsConfig;
+  currencies: Currency[];
 }
 
+/** AX-006 `GET /admin/config` item: `{ key, value, version, updatedBy, updatedAt }`. */
 export interface ConfigEntry<K extends ConfigKey = ConfigKey> {
   key: K;
-  label: string;
-  description: string;
   value: ConfigValueMap[K];
   version: number;
-  updatedById: string;
-  updatedByName: string;
-  updatedAt: string;
+  /** AX-006 does not say whether this is a user id or a display name; shown as given. */
+  updatedBy: string | null;
+  updatedAt: string | null;
 }
 
+/** AX-006 `GET /admin/config/:key/history` item. The ticket gives no shape; this is AdminX's proposal. */
 export interface ConfigHistoryEntry {
   id: string;
   key: ConfigKey;
   version: number;
   beforeValue: unknown;
   afterValue: unknown;
-  updatedById: string;
-  updatedByName: string;
+  updatedBy: string | null;
   updatedAt: string;
-  reason: string;
+  reason?: string | null;
 }
 
 /* Projects & Ledger ------------------------------------------------------ */
@@ -548,7 +577,10 @@ export interface LiveAlertItem {
     | "progress_stale_48h"
     | "file_scan_backlog"
     | "stalled_no_queue"
-    | "quote_sla_breach";
+    | "quote_sla_breach"
+    | "screening_unavailable"
+    | "internal_field_leak"
+    | "endpoint_error_rate";
   title: string;
   detail: string;
   since: string;
@@ -574,7 +606,7 @@ export interface OverviewSnapshot {
 
 /* Profit & Loss ---------------------------------------------------------- */
 
-export type PnlPreset = "month" | "quarter" | "fy" | "custom";
+export type PnlPreset = "month" | "quarter" | "lastQuarter" | "fy" | "custom";
 export type PnlGroupBy = "category" | "supervisor" | "currency" | "urgency" | "doerLevel" | "acquisitionSource";
 
 export interface PnlTotals {
@@ -601,6 +633,9 @@ export interface PnlBreakdownRow {
   supervisorShare: Minor;
   grossMargin: Minor;
   marginPct: number;
+  /** Supervisor view only (PRD 12.2 delivery performance). Not in AX-002 yet; asked. */
+  onTimePct?: number | null;
+  avgRating?: number | null;
 }
 
 export interface PnlMonthlyTrendPoint {
@@ -640,7 +675,10 @@ export type AuditAction =
   | "CONFIG_CHANGED"
   | "PNL_MANUAL_COST_UPDATED"
   | "PII_VIEWED"
-  | "EXPORT_PII";
+  | "EXPORT_CREATED"
+  | "EXPORT_PII"
+  | "CREDITS_REDEEMED"
+  | "CHARGEBACK_RECORDED";
 
 export type AuditTargetType = "project" | "user" | "config" | "blacklist" | "pnl" | "export" | "message";
 
@@ -650,7 +688,8 @@ export interface AuditLogEntry {
   actor: {
     id: string;
     name: string;
-    role: UserRole;
+    /** "SYSTEM" for webhook and scheduler rows (payment capture, reserve hold). */
+    role: UserRole | "SYSTEM";
   };
   action: AuditAction;
   target: {
@@ -669,20 +708,19 @@ export interface AuditLogEntry {
 export type ExportType = "ledger" | "tds" | "gst" | "reconciliation" | "payouts" | "invoices" | "audit";
 export type ExportFormat = "csv" | "xlsx";
 
-export interface ExportJob {
-  exportId: string;
-  type: ExportType;
-  format: ExportFormat;
-  from: string;
-  to: string;
-  status: "queued" | "processing" | "ready";
-  progressPct: number;
-  rowCount: number;
-  containsPii: boolean;
-  reconciledTotalInr: Minor | null;
-  filename: string;
-  downloadContent: string;
-  createdAt: string;
+/**
+ * AX-008 `GET /admin/exports/:type` answers with the file itself, or `202 { exportId }` for a
+ * large range. AdminX turns both into this.
+ */
+export type ExportStartResult =
+  | { kind: "file"; blob: Blob; filename: string }
+  | { kind: "job"; exportId: string };
+
+/** AX-008 `GET /admin/exports/jobs/:exportId`: `{ status, url, expiresAt }`. */
+export interface ExportJobStatus {
+  status: string;
+  url: string | null;
+  expiresAt: string | null;
 }
 
 export type BrandKey = "assignx" | "dolancer";
@@ -704,12 +742,22 @@ export interface MonthlyCohortRow {
   retentionPct: number;
 }
 
+export interface AcquisitionSourceRow {
+  source: string;
+  clients: number;
+  converted: number;
+  conversionPct: number;
+}
+
 export interface AnalyticsReport {
   brand: BrandKey;
   from: string;
   to: string;
   funnel: FunnelStep[];
-  cohorts: MonthlyCohortRow[];
+  /** AX-010 puts retention at GET /admin/analytics/retention; null when that call is not available. */
+  cohorts: MonthlyCohortRow[] | null;
+  /** Acquisition by source (AssignX only). Empty when the backend doesn't send it. */
+  bySource: AcquisitionSourceRow[];
   externalDashboards: {
     label: string;
     description: string;

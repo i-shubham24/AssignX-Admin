@@ -58,7 +58,7 @@ export function ReauthDialog({
     >
       <DialogContent
         title="Confirm your identity"
-        description={`Step-up authentication is required before: ${actionLabel}`}
+        description={`Enter the code from your authenticator app to ${actionLabel}.`}
         footer={
           <>
             <Button variant="outline" onClick={() => onOpenChange(false)}>

@@ -20,6 +20,8 @@ export interface CallOptions {
   body?: unknown;
   headers?: Record<string, string>;
   idempotencyKey?: string;
+  /** Reads a successful response that is not plain JSON (a file, or a 202 job ticket). */
+  parse?: (res: Response) => Promise<unknown>;
 }
 
 export function resolveAdminUrl(path: string): string {
@@ -83,6 +85,21 @@ export function buildAdminHeaders(extra?: Record<string, string>, method = "GET"
   return headers;
 }
 
+/* Session expiry ------------------------------------------------------------ */
+
+type SessionExpiredListener = () => void;
+const sessionExpiredListeners = new Set<SessionExpiredListener>();
+
+/** SessionProvider subscribes here so an unrecoverable 401 signs the operator out (PRD 18.7). */
+export function onSessionExpired(listener: SessionExpiredListener): () => void {
+  sessionExpiredListeners.add(listener);
+  return () => sessionExpiredListeners.delete(listener);
+}
+
+export function notifySessionExpired(): void {
+  for (const l of [...sessionExpiredListeners]) l();
+}
+
 let inflightRefresh: Promise<boolean> | null = null;
 
 export async function refreshRestSession(): Promise<boolean> {
@@ -134,7 +151,14 @@ export async function call<T>(
 
   if (env.demoMode) {
     if (latency > 0 && import.meta.env.MODE !== "test") await sleep(latency + Math.round(Math.random() * 80));
-    return await demo();
+    try {
+      return await demo();
+    } catch (err) {
+      if (err instanceof Error && err.name === "AdminError" && (err as Error & { status?: number }).status === 401) {
+        notifySessionExpired();
+      }
+      throw err;
+    }
   }
 
   const performFetch = () => {
@@ -154,6 +178,11 @@ export async function call<T>(
     if (res.status === 401 && (await refreshRestSession())) {
       res = await performFetch();
     }
+    if (res.status === 401) {
+      // The session could not be refreshed: sign out and go back to sign-in.
+      notifySessionExpired();
+      throw adminError("Your session has ended. Sign in again.", 401, "SESSION_EXPIRED");
+    }
 
     if (!res.ok) {
       const errJson = (await res.json().catch(() => null)) as { message?: string | string[]; code?: string } | null;
@@ -169,6 +198,7 @@ export async function call<T>(
       throw adminError(msg || "Request failed.", res.status, errJson?.code);
     }
 
+    if (opts.parse) return (await opts.parse(res)) as T;
     if (res.status === 204) return undefined as T;
     return (await res.json()) as T;
   } catch (err) {

@@ -7,6 +7,7 @@ import type {
   ConfigEntry,
   ConfigHistoryEntry,
   ConfigKey,
+  ConfigValueMap,
   DirectoryUser,
   DoerLevel,
   FlagRecord,
@@ -29,13 +30,21 @@ import type {
 import {
   DEFAULT_CATEGORIES,
   DEFAULT_CREDIT_CAP_PCT,
+  DEFAULT_DOER_CONCURRENCY_CAP,
   DEFAULT_DOER_LEVELS,
-  DEFAULT_REFERRAL_CONFIG,
+  DEFAULT_DOER_REFERRAL_BONUS_INR_MINOR,
+  DEFAULT_ENABLED_CURRENCIES,
+  DEFAULT_FREE_REVISIONS,
+  DEFAULT_LEVEL_DEMOTION,
+  DEFAULT_MAX_FLAGS,
+  DEFAULT_OFFER_EXPIRY_MINUTES,
   DEFAULT_RESERVE_CONFIG,
   DEFAULT_REVENUE_SPLIT,
   DEFAULT_SLA_TARGETS,
   DEFAULT_TDS_CONFIG,
+  DEFAULT_UPLOAD_LIMITS,
   DEFAULT_URGENCY_TIERS,
+  DEMO_CLIENT_REFERRAL_CREDIT_INR_MINOR,
 } from "@/lib/config";
 import { DAY, HOUR, MINUTE, getFinancialYear, getMonthKey } from "@/lib/datetime";
 import { computeCumulativeTds, computeReserveHold, revenueSplit } from "@/lib/margin";
@@ -72,7 +81,14 @@ export interface ManualPnlEntry {
   updatedAt: string;
 }
 
+export interface DemoPiiRecord {
+  pan: string;
+  account: string;
+  ifscOrHandle: string;
+}
+
 export interface DemoDatabaseSnapshot {
+  piiVault: Record<string, DemoPiiRecord>;
   users: DirectoryUser[];
   projects: ProjectLedgerRow[];
   eventsByProject: Record<string, ProjectEventRecord[]>;
@@ -321,6 +337,10 @@ export function createInitialSeed(nowMs = Date.now()): DemoDatabaseSnapshot {
   const qqds = staffUsers.filter((u) => u.role === "QQD");
 
   /* 2. 40 Doers across Levels 1-3 */
+  // Demo stand-in for the backend's encrypted PII store. Never part of a list or detail response:
+  // only the audited unmask call and the TDS export read it.
+  const piiVault: Record<string, DemoPiiRecord> = {};
+
   const doerUsers: DirectoryUser[] = Array.from({ length: 40 }, (_, i) => {
     const idx = i + 1;
     const code = `R-${1000 + idx}`;
@@ -338,8 +358,15 @@ export function createInitialSeed(nowMs = Date.now()): DemoDatabaseSnapshot {
     const balancePendingInr = i % 5 === 0 ? 3200_00 : 0;
     const status = i === 38 ? "suspended" : i === 39 ? "removed" : "active";
     const panSuffix = String(1000 + i).slice(-4);
-    const maskedPan = `ABCDE${panSuffix}F`;
+    const rawPan = `ABCDE${panSuffix}F`;
+    const maskedPan = `XXXXX${panSuffix}X`;
+    const rawAccount = isBank ? `3298010000${String(4100 + i)}` : `${fname.toLowerCase()}.${idx}@okhdfcbank`;
     const maskedBankOrUpi = isBank ? `XXXX${String(4100 + i)}` : `${fname.toLowerCase()}***@okhdfc`;
+    piiVault[`u-doer-${idx}`] = {
+      pan: rawPan,
+      account: rawAccount,
+      ifscOrHandle: isBank ? "HDFC0001420" : "UPI",
+    };
 
     return {
       id: `u-doer-${idx}`,
@@ -371,9 +398,9 @@ export function createInitialSeed(nowMs = Date.now()): DemoDatabaseSnapshot {
         payoutMethod: isBank ? "bank" : "upi",
         maskedPan,
         maskedBankOrUpi,
-        panHash: simpleHash(`PAN:${maskedPan}`),
+        panHash: simpleHash(`PAN:${rawPan}`),
         phoneHash: simpleHash(`PHONE:${phone}`),
-        bankHash: simpleHash(`BANK:${maskedBankOrUpi}`),
+        bankHash: simpleHash(`BANK:${rawAccount}`),
       },
     };
   });
@@ -537,6 +564,10 @@ export function createInitialSeed(nowMs = Date.now()): DemoDatabaseSnapshot {
       queueEnteredAtMs = i % 2 === 0 ? nowMs - 29 * HOUR : nowMs - 6 * HOUR;
     }
 
+    // OPS-001: the deadline is paid_at plus the quoted delivery duration.
+    const deliveryDurationHours = urgency === "urgent" ? 24 : urgency === "express" ? 48 : 96;
+    const deadlineMs = paidAtMs !== null ? paidAtMs + deliveryDurationHours * HOUR : null;
+
     const doerAllocations: ProjectDoerAllocation[] = [];
     const projTransactions: LedgerTransactionRecord[] = [];
     const projEvents: ProjectEventRecord[] = [];
@@ -560,7 +591,7 @@ export function createInitialSeed(nowMs = Date.now()): DemoDatabaseSnapshot {
         amountMinor: quoteAmountInr,
         currency: "INR",
         amountInrPaise: quoteAmountInr,
-        deliveryDurationHours: urgency === "urgent" ? 24 : urgency === "express" ? 48 : 96,
+        deliveryDurationHours,
         note: "Fixed scope quote with full QC review.",
         setByName: qqd.fullName,
         setAt: qAt,
@@ -1013,7 +1044,7 @@ export function createInitialSeed(nowMs = Date.now()): DemoDatabaseSnapshot {
       currentQueue,
       queueEnteredAt: queueEnteredAtMs ? iso(queueEnteredAtMs) : null,
       progressUpdatedAt: progressUpdatedAtMs ? iso(progressUpdatedAtMs) : null,
-      deadlineUtc: iso(createdAtMs + 5 * DAY),
+      deadlineUtc: deadlineMs !== null ? iso(deadlineMs) : null,
       createdAt: iso(createdAtMs),
       updatedAt: iso(approvedAtMs ?? cancelledAtMs ?? deliveredAtMs ?? paidAtMs ?? createdAtMs + 2 * HOUR),
       paidAt: paidAtMs ? iso(paidAtMs) : null,
@@ -1030,18 +1061,21 @@ export function createInitialSeed(nowMs = Date.now()): DemoDatabaseSnapshot {
     txByProject[projectId] = projTransactions;
   }
 
-  /* 5. Config entries & version history */
-  const configUpdatedAt = ago(14 * DAY);
-  const configs: Record<ConfigKey, ConfigEntry> = {
-    rate_reference: {
-      key: "rate_reference",
-      label: "Rate reference bands",
-      description: "Internal pricing guidance by category and scope band used by QQD when quoting. Never shown to clients.",
-      version: 3,
-      updatedById: "u-founder-1",
-      updatedByName: "Vikramaditya Singh",
-      updatedAt: configUpdatedAt,
-      value: [
+  /* 5. Config entries (FND-006 keys) & version history */
+  const FOUNDER_NAME = "Vikramaditya Singh";
+  const ADMIN_NAME = "Nandini Kulkarni";
+  const entry = <K extends ConfigKey>(key: K, value: ConfigValueMap[K], version: number, updatedBy: string, updatedAgoDays: number): ConfigEntry<K> => ({
+    key,
+    value,
+    version,
+    updatedBy,
+    updatedAt: ago(updatedAgoDays * DAY),
+  });
+  const configList: ConfigEntry[] = [
+    entry("revenueSplit", { ...DEFAULT_REVENUE_SPLIT }, 2, FOUNDER_NAME, 21),
+    entry(
+      "rateReference",
+      [
         { id: "rr-1", category: "writing-content", scopeBand: "small", currency: "INR", lowMinor: 1500_00, typicalMinor: 2500_00, highMinor: 4000_00 },
         { id: "rr-2", category: "writing-content", scopeBand: "medium", currency: "INR", lowMinor: 4000_00, typicalMinor: 6500_00, highMinor: 10000_00 },
         { id: "rr-3", category: "design", scopeBand: "medium", currency: "INR", lowMinor: 5000_00, typicalMinor: 9000_00, highMinor: 16000_00 },
@@ -1051,121 +1085,50 @@ export function createInitialSeed(nowMs = Date.now()): DemoDatabaseSnapshot {
         { id: "rr-7", category: "marketing", scopeBand: "medium", currency: "INR", lowMinor: 5500_00, typicalMinor: 9500_00, highMinor: 15000_00 },
         { id: "rr-8", category: "research-business", scopeBand: "large", currency: "INR", lowMinor: 8000_00, typicalMinor: 15000_00, highMinor: 28000_00 },
       ],
-    },
-    doer_levels: {
-      key: "doer_levels",
-      label: "Doer level thresholds",
-      description: "Projects completed and minimum rating for Level 1 to 3. PRD percentage fields stay read-only while 33/33/34 split is active.",
-      version: 2,
-      updatedById: "u-admin-1",
-      updatedByName: "Nandini Kulkarni",
-      updatedAt: ago(28 * DAY),
-      value: DEFAULT_DOER_LEVELS,
-    },
-    revenue_split: {
-      key: "revenue_split",
-      label: "Revenue split (33 / 33 / 34)",
-      description: "Project quote allocation across Supervisor, Doer pool, and AssignX. Founder-only edit.",
-      version: 2,
-      updatedById: "u-founder-1",
-      updatedByName: "Vikramaditya Singh",
-      updatedAt: ago(21 * DAY),
-      value: { ...DEFAULT_REVENUE_SPLIT },
-    },
-    referral_amounts: {
-      key: "referral_amounts",
-      label: "Referral amounts",
-      description: "Client referral credit (INR) and Doer cash referral bonus (Rs 100 to Rs 200).",
-      version: 1,
-      updatedById: "u-founder-1",
-      updatedByName: "Vikramaditya Singh",
-      updatedAt: ago(60 * DAY),
-      value: { ...DEFAULT_REFERRAL_CONFIG },
-    },
-    credit_cap_pct: {
-      key: "credit_cap_pct",
-      label: "Client credit cap",
-      description: "Maximum percentage of any quote payable using referral credits.",
-      version: 1,
-      updatedById: "u-founder-1",
-      updatedByName: "Vikramaditya Singh",
-      updatedAt: ago(60 * DAY),
-      value: DEFAULT_CREDIT_CAP_PCT,
-    },
-    urgency_tiers: {
-      key: "urgency_tiers",
-      label: "Urgency tiers and guidance",
-      description: "Delivery speed labels and internal coordinator uplift guidance.",
-      version: 1,
-      updatedById: "u-admin-1",
-      updatedByName: "Nandini Kulkarni",
-      updatedAt: ago(45 * DAY),
-      value: DEFAULT_URGENCY_TIERS,
-    },
-    sla_targets: {
-      key: "sla_targets",
-      label: "Queue SLA targets and escalations",
-      description: "Operational SLA minutes and escalation thresholds per queue.",
-      version: 2,
-      updatedById: "u-founder-1",
-      updatedByName: "Vikramaditya Singh",
-      updatedAt: ago(19 * DAY),
-      value: DEFAULT_SLA_TARGETS,
-    },
-    categories: {
-      key: "categories",
-      label: "Service categories and question sets",
-      description: "Dynamic category definitions, client-facing expert labels, and intake question sets.",
-      version: 4,
-      updatedById: "u-admin-1",
-      updatedByName: "Nandini Kulkarni",
-      updatedAt: ago(10 * DAY),
-      value: DEFAULT_CATEGORIES,
-    },
-    tds_settings: {
-      key: "tds_settings",
-      label: "TDS (Section 194J)",
-      description: "Statutory deduction rate and cumulative FY threshold per doer.",
-      version: 2,
-      updatedById: "u-founder-1",
-      updatedByName: "Vikramaditya Singh",
-      updatedAt: ago(25 * DAY),
-      value: { ...DEFAULT_TDS_CONFIG },
-    },
-    reserve_settings: {
-      key: "reserve_settings",
-      label: "Chargeback reserve",
-      description: "Percentage of project margin held in reserve and hold duration in days.",
-      version: 1,
-      updatedById: "u-founder-1",
-      updatedByName: "Vikramaditya Singh",
-      updatedAt: ago(60 * DAY),
-      value: { ...DEFAULT_RESERVE_CONFIG },
-    },
-  };
+      1,
+      FOUNDER_NAME,
+      60,
+    ),
+    entry("levels", DEFAULT_DOER_LEVELS.map((l) => ({ ...l })), 1, ADMIN_NAME, 60),
+    entry("levels.demotion", { ...DEFAULT_LEVEL_DEMOTION }, 1, ADMIN_NAME, 60),
+    entry("categories", DEFAULT_CATEGORIES, 1, ADMIN_NAME, 60),
+    entry("credits.capPct", DEFAULT_CREDIT_CAP_PCT, 1, FOUNDER_NAME, 60),
+    entry("credits.referralAmountInrMinor", DEMO_CLIENT_REFERRAL_CREDIT_INR_MINOR, 1, FOUNDER_NAME, 60),
+    entry("doerReferral.bonusInrMinor", DEFAULT_DOER_REFERRAL_BONUS_INR_MINOR, 1, FOUNDER_NAME, 60),
+    entry("urgency", DEFAULT_URGENCY_TIERS, 1, ADMIN_NAME, 60),
+    entry("sla", DEFAULT_SLA_TARGETS, 1, FOUNDER_NAME, 60),
+    entry("tds", { ...DEFAULT_TDS_CONFIG }, 2, FOUNDER_NAME, 25),
+    entry("reserve", { ...DEFAULT_RESERVE_CONFIG }, 1, FOUNDER_NAME, 60),
+    entry("doer.concurrencyCap", DEFAULT_DOER_CONCURRENCY_CAP, 1, ADMIN_NAME, 60),
+    entry("offer.expiryMinutes", DEFAULT_OFFER_EXPIRY_MINUTES, 1, ADMIN_NAME, 60),
+    entry("revisions.free", DEFAULT_FREE_REVISIONS, 1, ADMIN_NAME, 60),
+    entry("flags.max", DEFAULT_MAX_FLAGS, 1, ADMIN_NAME, 60),
+    entry("uploads", { ...DEFAULT_UPLOAD_LIMITS, mimeAllowlist: [...DEFAULT_UPLOAD_LIMITS.mimeAllowlist] }, 1, ADMIN_NAME, 60),
+    entry("currencies", [...DEFAULT_ENABLED_CURRENCIES], 1, FOUNDER_NAME, 60),
+  ];
+  const configs = Object.fromEntries(configList.map((c) => [c.key, c])) as Record<ConfigKey, ConfigEntry>;
 
+  // Every key above version 1 has one history row per change, so history and audit agree.
   const configHistory: ConfigHistoryEntry[] = [
     {
       id: "cfgh-1",
-      key: "revenue_split",
+      key: "revenueSplit",
       version: 2,
-      beforeValue: { note: "PRD 2.4 tiered 35/45/55% doer cut + salaried supervisors" },
+      beforeValue: { note: "PRD 2.4 tiered 35/45/55% doer cut and salaried supervisors" },
       afterValue: { supervisorPct: 33, doerPct: 33, platformPct: 34 },
-      updatedById: "u-founder-1",
-      updatedByName: "Vikramaditya Singh",
+      updatedBy: FOUNDER_NAME,
       updatedAt: ago(21 * DAY),
-      reason: "PM decision to align supervisor and doer pool at 33/33/34 on full quote.",
+      reason: "PM decision: 33 / 33 / 34 split on the full quote.",
     },
     {
       id: "cfgh-2",
-      key: "tds_settings",
+      key: "tds",
       version: 2,
-      beforeValue: { section: "194J", ratePct: 10, thresholdInrPaise: 30_000_00 },
-      afterValue: { section: "194J", ratePct: 10, thresholdInrPaise: 50_000_00 },
-      updatedById: "u-founder-1",
-      updatedByName: "Vikramaditya Singh",
+      beforeValue: { section: "194J", ratePct: 10, annualThresholdInrMinor: 30_000_00 },
+      afterValue: { section: "194J", ratePct: 10, annualThresholdInrMinor: 50_000_00 },
+      updatedBy: FOUNDER_NAME,
       updatedAt: ago(25 * DAY),
-      reason: "FY 2025-26 Finance Act 194J threshold update to Rs 50,000.",
+      reason: "194J threshold raised to Rs 50,000 from FY 2025-26.",
     },
   ];
 
@@ -1248,96 +1211,22 @@ export function createInitialSeed(nowMs = Date.now()): DemoDatabaseSnapshot {
     };
   }
 
-  /* 8. Audit logs (seeded across money, roles, config, bans, moderation) */
+  /* 8. Audit logs: one row per money movement, role change, moderation decision and config change,
+   *    derived from the seeded records above so every project audit panel has data (AC-32). */
   auditLogs.push(
-    {
-      id: "aud-1",
-      at: ago(25 * DAY),
-      actor: { id: "u-founder-1", name: "Vikramaditya Singh", role: "FOUNDER" },
-      action: "CONFIG_CHANGED",
-      target: { type: "config", id: "tds_settings", label: "TDS (Section 194J)" },
-      before: { thresholdInrPaise: 30_000_00 },
-      after: { thresholdInrPaise: 50_000_00 },
-      reason: "FY 2025-26 Finance Act 194J threshold update",
-      ip: "103.21.44.18",
-    },
-    {
-      id: "aud-2",
-      at: ago(21 * DAY),
-      actor: { id: "u-founder-1", name: "Vikramaditya Singh", role: "FOUNDER" },
-      action: "CONFIG_CHANGED",
-      target: { type: "config", id: "revenue_split", label: "Revenue split" },
-      before: { mode: "tiered_35_45_55" },
-      after: { supervisorPct: 33, doerPct: 33, platformPct: 34 },
-      reason: "33/33/34 unified revenue split override",
-      ip: "103.21.44.18",
-    },
-    {
-      id: "aud-3",
-      at: ago(16 * DAY),
-      actor: { id: "u-admin-1", name: "Nandini Kulkarni", role: "ADMIN" },
-      action: "USER_REMOVED",
-      target: { type: "user", id: removedDoer.id, label: `${removedDoer.fullName} (R-1040)` },
-      before: { status: "active", balanceAvailableInr: 1850_00 },
-      after: { status: "removed", balanceAvailableInr: 0, settlementQueuedInr: 1850_00 },
-      reason: "Attempted off-platform client solicitation in project chat.",
-      ip: "103.21.44.19",
-    },
-    {
-      id: "aud-4",
-      at: ago(12 * DAY),
-      actor: { id: "u-founder-1", name: "Vikramaditya Singh", role: "FOUNDER" },
-      action: "ROLE_APPOINTED",
-      target: { type: "user", id: "u-qqd-2", label: "Arjun Rao (QQD)" },
-      before: null,
-      after: { role: "QQD", status: "active" },
-      reason: "Second QQD operator for evening shift coverage.",
-      ip: "103.21.44.18",
-    },
-    {
-      id: "aud-5",
-      at: ago(2 * DAY),
-      actor: { id: "u-sup-1", name: "Kabir Malhotra", role: "SUPERVISOR" },
-      action: "MESSAGE_MODERATED",
-      target: { type: "message", id: "msg-881", label: "AX-000142" },
-      before: { state: "held", heldReason: "contact_details" },
-      after: { state: "removed" },
-      reason: "Blocked phone number shared in client thread.",
-      ip: "103.54.18.9",
-    },
-    {
-      id: "aud-6",
-      at: ago(6 * HOUR),
-      actor: { id: "u-qqd-1", name: "Meera Krishnan", role: "QQD" },
-      action: "PAYOUT_EXECUTED",
-      target: { type: "project", id: "proj-0101", label: "AX-000201" },
-      before: { payoutStatus: "awaiting_execution", grossPaise: 9900_00 },
-      after: { payoutStatus: "processed", grossPaise: 9900_00, tdsPaise: 990_00, netPaise: 8910_00 },
-      reason: "Approved golden-path disbursement",
-      ip: "103.21.44.24",
-    },
-    {
-      id: "aud-7",
-      at: ago(3 * HOUR),
-      actor: { id: "u-qqd-1", name: "Meera Krishnan", role: "QQD" },
-      action: "QUOTE_SET",
-      target: { type: "project", id: "proj-0011", label: "AX-000111" },
-      before: { status: "awaiting_quote", quoteAmountInr: null },
-      after: { status: "awaiting_payment", quoteAmountInr: 14500_00 },
-      reason: "Standard scope quote set",
-      ip: "103.21.44.24",
-    },
-    {
-      id: "aud-8",
-      at: ago(1 * HOUR),
-      actor: { id: "u-qqd-2", name: "Arjun Rao", role: "QQD" },
-      action: "REFUND_EXECUTED",
-      target: { type: "project", id: "proj-0188", label: "AX-000288" },
-      before: { status: "in_progress", paidInr: 12000_00 },
-      after: { status: "cancelled", refundedInr: 11760_00 },
-      reason: "Support recommended full refund minus gateway fee",
-      ip: "103.21.44.29",
-    },
+    ...buildSeedAudit({
+      staffUsers,
+      users: [...staffUsers, ...doerUsers, ...clientUsers],
+      projects,
+      quotesByProject,
+      txByProject,
+      payouts,
+      refunds,
+      reserves,
+      banHistory,
+      configHistory,
+      ago,
+    }),
   );
 
   /* 9. Live operational alerts (PRD 21.5) */
@@ -1362,7 +1251,7 @@ export function createInitialSeed(nowMs = Date.now()): DemoDatabaseSnapshot {
     },
     {
       id: "alrt-3",
-      severity: "medium",
+      severity: "high",
       type: "progress_stale_48h",
       title: "Active projects with no progress update for 48 hours",
       detail: "6 active projects have crossed 48 hours since last supervisor update.",
@@ -1372,9 +1261,9 @@ export function createInitialSeed(nowMs = Date.now()): DemoDatabaseSnapshot {
     },
     {
       id: "alrt-4",
-      severity: "high",
+      severity: "critical",
       type: "quote_sla_breach",
-      title: "Quote queue breaching 30-minute SLA",
+      title: "Quotes waiting longer than 30 minutes",
       detail: "4 tasks waiting in QQD quote queue past 30 minutes.",
       since: ago(48 * MINUTE),
       projectId: "proj-0001",
@@ -1391,6 +1280,7 @@ export function createInitialSeed(nowMs = Date.now()): DemoDatabaseSnapshot {
   ];
 
   return {
+    piiVault,
     users: [...staffUsers, ...doerUsers, ...clientUsers],
     projects,
     eventsByProject,
@@ -1417,4 +1307,212 @@ export function createInitialSeed(nowMs = Date.now()): DemoDatabaseSnapshot {
     supportBreachedCount: 2,
     supportOldestAgeMinutes: 195,
   };
+}
+
+const SYSTEM_ACTOR = { id: "system", name: "System", role: "SYSTEM" as const };
+const OFFICE_IP = "103.21.44.18";
+
+function buildSeedAudit(input: {
+  staffUsers: DirectoryUser[];
+  users: DirectoryUser[];
+  projects: ProjectLedgerRow[];
+  quotesByProject: Record<string, QuoteHistoryRecord[]>;
+  txByProject: Record<string, LedgerTransactionRecord[]>;
+  payouts: PayoutRecord[];
+  refunds: RefundRecord[];
+  reserves: ReserveRecord[];
+  banHistory: BanHistoryEntry[];
+  configHistory: ConfigHistoryEntry[];
+  ago: (ms: number) => string;
+}): AuditLogEntry[] {
+  const rows: AuditLogEntry[] = [];
+  let seq = 0;
+  const founder = input.staffUsers.find((u) => u.role === "FOUNDER")!;
+  const staffByName = new Map(input.staffUsers.map((u) => [u.fullName, u]));
+  const actorFor = (name: string | null | undefined): AuditLogEntry["actor"] => {
+    const u = name ? staffByName.get(name) : undefined;
+    return u ? { id: u.id, name: u.fullName, role: u.role } : SYSTEM_ACTOR;
+  };
+  const push = (row: Omit<AuditLogEntry, "id" | "ip"> & { ip?: string }) => {
+    seq += 1;
+    rows.push({
+      ...row,
+      id: `aud-s-${String(seq).padStart(4, "0")}`,
+      ip: row.ip ?? (row.actor.role === "SYSTEM" ? "internal" : OFFICE_IP),
+    });
+  };
+  const projectById = new Map(input.projects.map((p) => [p.id, p]));
+  const projectTarget = (projectId: string) => ({
+    type: "project" as const,
+    id: projectId,
+    label: projectById.get(projectId)?.code ?? projectId,
+  });
+
+  // Money: quotes, captures, credits, chargebacks, supervisor shares (from the transaction trail).
+  for (const p of input.projects) {
+    for (const q of input.quotesByProject[p.id] ?? []) {
+      push({
+        at: q.setAt,
+        actor: actorFor(q.setByName),
+        action: "QUOTE_SET",
+        target: projectTarget(p.id),
+        before: { quoteAmountMinor: null },
+        after: { version: q.version, amountMinor: q.amountMinor, currency: q.currency, deliveryDurationHours: q.deliveryDurationHours },
+        reason: null,
+      });
+    }
+    for (const tx of input.txByProject[p.id] ?? []) {
+      if (tx.type === "CLIENT_PAYMENT") {
+        push({
+          at: tx.createdAt,
+          actor: SYSTEM_ACTOR,
+          action: "PAYMENT_CAPTURED",
+          target: projectTarget(p.id),
+          before: null,
+          after: { amountMinor: tx.amountMinor, currency: tx.currency, inrEquivalentPaise: tx.inrEquivalentPaise, providerRef: tx.providerRef },
+          reason: null,
+        });
+      } else if (tx.type === "CREDIT_REDEMPTION") {
+        push({
+          at: tx.createdAt,
+          actor: SYSTEM_ACTOR,
+          action: "CREDITS_REDEEMED",
+          target: projectTarget(p.id),
+          before: null,
+          after: { amountInrPaise: tx.inrEquivalentPaise },
+          reason: null,
+        });
+      } else if (tx.type === "CHARGEBACK") {
+        push({
+          at: tx.createdAt,
+          actor: SYSTEM_ACTOR,
+          action: "CHARGEBACK_RECORDED",
+          target: projectTarget(p.id),
+          before: null,
+          after: { amountInrPaise: tx.inrEquivalentPaise, providerRef: tx.providerRef },
+          reason: null,
+        });
+      } else if (tx.type === "SUPERVISOR_SHARE") {
+        push({
+          at: tx.createdAt,
+          actor: actorFor(tx.actorName),
+          action: "PAYOUT_EXECUTED",
+          target: projectTarget(p.id),
+          before: { status: "awaiting_execution" },
+          after: { kind: "SUPERVISOR_SHARE", grossPaise: tx.inrEquivalentPaise, providerRef: tx.providerRef, status: "processed" },
+          reason: null,
+        });
+      }
+    }
+  }
+
+  // Money: doer payouts that were executed.
+  for (const po of input.payouts) {
+    if (po.status !== "processed" || !po.processedAt || !po.projectId) continue;
+    push({
+      at: po.processedAt,
+      actor: actorFor(po.executedByName),
+      action: "PAYOUT_EXECUTED",
+      target: projectTarget(po.projectId),
+      before: { status: "awaiting_execution" },
+      after: { kind: po.kind, recipientCode: po.recipientCode, grossPaise: po.grossPaise, tdsPaise: po.tdsPaise, netPaise: po.netPaise, utr: po.utr, status: "processed" },
+      reason: null,
+    });
+  }
+
+  // Money: refunds.
+  for (const r of input.refunds) {
+    if (!r.processedAt) continue;
+    push({
+      at: r.processedAt,
+      actor: actorFor(r.decidedByName),
+      action: "REFUND_EXECUTED",
+      target: projectTarget(r.projectId),
+      before: { status: "recommended", recommendedBy: r.recommendedByName },
+      after: { kind: r.kind, amountMinor: r.amountMinor, currency: r.currency, gatewayFeeRetainedInr: r.gatewayFeeRetainedInr, status: r.status },
+      reason: r.reason,
+    });
+  }
+
+  // Money: reserve hold and release.
+  for (const rs of input.reserves) {
+    push({
+      at: rs.heldAt,
+      actor: SYSTEM_ACTOR,
+      action: "RESERVE_HELD",
+      target: projectTarget(rs.projectId),
+      before: null,
+      after: { amountInr: rs.amountInr, releaseAt: rs.releaseAt },
+      reason: null,
+    });
+    if (rs.releasedAt) {
+      push({
+        at: rs.releasedAt,
+        actor: SYSTEM_ACTOR,
+        action: "RESERVE_RELEASED",
+        target: projectTarget(rs.projectId),
+        before: { status: "HELD", amountInr: rs.amountInr },
+        after: { status: "RELEASED" },
+        reason: null,
+      });
+    }
+  }
+
+  // Roles: every staff member other than the founder was appointed by the founder.
+  for (const u of input.staffUsers) {
+    if (u.role === "FOUNDER") continue;
+    push({
+      at: u.createdAt,
+      actor: { id: founder.id, name: founder.fullName, role: founder.role },
+      action: "ROLE_APPOINTED",
+      target: { type: "user", id: u.id, label: `${u.fullName} (${u.role})` },
+      before: null,
+      after: { role: u.role, status: "active" },
+      reason: `Appointed as ${u.role.toLowerCase()}.`,
+    });
+  }
+
+  // Moderation: account actions from the ban history, and one held-message decision.
+  const usersById = new Map(input.users.map((u) => [u.id, u]));
+  for (const b of input.banHistory) {
+    const target = usersById.get(b.userId);
+    const label = target ? `${target.fullName} (${target.doerProfile?.doerCode ?? target.role})` : b.userId;
+    push({
+      at: b.createdAt,
+      actor: { id: b.actorId, name: b.actorName, role: b.actorRole },
+      action: b.action === "remove" ? "USER_REMOVED" : b.action === "suspend" ? "USER_SUSPENDED" : "USER_REINSTATED",
+      target: { type: "user", id: b.userId, label },
+      before: { status: "active" },
+      after:
+        b.action === "remove"
+          ? { status: "removed", payoutQueuedInr: b.payoutQueuedInr, blacklisted: ["pan", "phone", "bank"] }
+          : { status: b.action === "suspend" ? "suspended" : "active" },
+      reason: b.reason,
+    });
+  }
+  push({
+    at: input.ago(2 * DAY),
+    actor: actorFor("Kabir Malhotra"),
+    action: "MESSAGE_MODERATED",
+    target: { type: "message", id: "msg-881", label: "AX-000142" },
+    before: { state: "held", heldReason: "contact_details" },
+    after: { state: "removed" },
+    reason: "Phone number shared in the client thread.",
+    ip: "103.54.18.9",
+  });
+
+  // Config: one row per recorded version change.
+  for (const h of input.configHistory) {
+    push({
+      at: h.updatedAt,
+      actor: actorFor(h.updatedBy ?? undefined),
+      action: "CONFIG_CHANGED",
+      target: { type: "config", id: h.key, label: h.key },
+      before: { version: h.version - 1, value: h.beforeValue },
+      after: { version: h.version, value: h.afterValue },
+      reason: h.reason ?? null,
+    });
+  }
+
+  return rows.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
 }

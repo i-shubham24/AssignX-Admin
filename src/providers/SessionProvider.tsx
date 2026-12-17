@@ -4,7 +4,14 @@ import { loadDemoDb } from "@/demo/load";
 import { env } from "@/lib/env";
 import { clearRestTokens, getRestAccessToken, getRestRefreshToken, setStepUpToken } from "@/lib/rest-auth";
 import { isMissingRouteMessage } from "@/lib/user-error";
-import { buildAdminHeaders, refreshRestSession, requestTimeoutSignal, resolveAdminUrl } from "@/api/client";
+import { toast } from "sonner";
+import {
+  buildAdminHeaders,
+  onSessionExpired,
+  refreshRestSession,
+  requestTimeoutSignal,
+  resolveAdminUrl,
+} from "@/api/client";
 import type { AdminConsoleRole, AdminOperator } from "@/types/domain";
 import { SessionContext, type SessionContextValue, type StepUpResult } from "./session";
 
@@ -304,6 +311,30 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       body: JSON.stringify(refreshToken ? { refreshToken } : {}),
     }).catch(() => undefined);
   }, [queryClient, setLocked]);
+
+  // An unrecoverable 401 anywhere ends the session. The route guard then sends the operator to
+  // sign-in and keeps the page they were on, so they come back to it after signing in.
+  useEffect(
+    () =>
+      onSessionExpired(() => {
+        if (!operator) return;
+        toast.error("Your session has ended. Sign in again.", { id: "session-expired" });
+        queryClient.clear();
+        setLocked(false);
+        if (env.demoMode) {
+          try {
+            window.sessionStorage.removeItem(DEMO_ROLE_KEY);
+          } catch {
+            // Ignore
+          }
+          setDemoState({ operator: null, loading: false });
+          return;
+        }
+        clearRestTokens();
+        setRestState({ operator: null, loading: false });
+      }),
+    [operator, queryClient, setLocked],
+  );
 
   const value = useMemo<SessionContextValue>(
     () => ({

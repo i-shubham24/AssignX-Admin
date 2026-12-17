@@ -75,8 +75,11 @@ export function UrgencyPill({ urgency, hideStandard = false }: { urgency: Urgenc
   );
 }
 
-export function RolePill({ role, className }: { role: UserRole; className?: string }) {
-  const r = ROLE_META[role] ?? { label: humanizeCode(String(role ?? "")), tone: "neutral" as const };
+export function RolePill({ role, className }: { role: UserRole | "SYSTEM"; className?: string }) {
+  const r = (role in ROLE_META ? ROLE_META[role as UserRole] : undefined) ?? {
+    label: humanizeCode(String(role ?? "")),
+    tone: "neutral" as const,
+  };
   return (
     <Pill tone={r.tone} dot={false} className={className}>
       {r.label}

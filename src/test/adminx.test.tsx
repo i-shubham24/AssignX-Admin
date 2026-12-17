@@ -166,8 +166,8 @@ describe("AdminX core security, money, and workflow guarantees", () => {
     await user.type(screen.getByLabelText(/reason/i), "Policy violation confirmed by supervisor");
     await user.click(screen.getByRole("button", { name: /confirm remove/i }));
 
-    await screen.findByText(/Doer removal payout queued:/i);
-    expect(screen.getByText(/Doer removal payout queued:/i).parentElement).toHaveTextContent(
+    await screen.findByText(/removed\./i, { selector: "strong" });
+    expect(screen.getByText(/removed\./i, { selector: "strong" }).parentElement).toHaveTextContent(
       formatInr(expectedBalance),
     );
     expect(db.listBlacklist().some((b) => b.linkedUserId === doer.id)).toBe(true);
@@ -224,21 +224,30 @@ describe("AdminX core security, money, and workflow guarantees", () => {
     }
   });
 
-  it("switches across all 10 ConfigPage tabs without stale draft crashes", async () => {
+  it("switches across every ConfigPage tab without stale draft crashes", async () => {
     renderWithProviders(<ConfigPage />, "FOUNDER");
     await screen.findByText(/33% Supervisor, 33% Doer pool/i);
 
     const user = userEvent.setup();
+    // One tab per FND-006 config key (src/lib/config-keys.ts).
     const tabs = [
       "Rate reference",
       "Doer levels",
+      "Demotion",
       "Categories",
-      "Referrals",
       "Credit cap",
-      "Urgency tiers",
-      "SLA targets",
-      "TDS 194J",
+      "Client referral",
+      "Doer referral",
+      "Urgency",
+      "Queue targets",
+      "TDS",
       "Reserve",
+      "Doer limit",
+      "Offer expiry",
+      "Revisions",
+      "Flags",
+      "Uploads",
+      "Currencies",
       "Revenue split",
     ];
     for (const label of tabs) {

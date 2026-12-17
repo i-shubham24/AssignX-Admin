@@ -44,8 +44,8 @@ export function computeCumulativeTds(
   grossPaise: Minor,
   fyPaidBeforePaise: Minor,
   fyTdsDeductedBeforePaise: Minor,
-  ratePct = DEFAULT_TDS_CONFIG.ratePct,
-  thresholdPaise = DEFAULT_TDS_CONFIG.thresholdInrPaise,
+  ratePct: number = DEFAULT_TDS_CONFIG.ratePct,
+  thresholdPaise: Minor = DEFAULT_TDS_CONFIG.annualThresholdInrMinor,
 ): TdsComputation {
   const gross = Math.max(0, Math.trunc(grossPaise));
   const before = Math.max(0, Math.trunc(fyPaidBeforePaise));
@@ -74,7 +74,7 @@ export function computeCumulativeTds(
   };
 }
 
-export function computeReserveHold(marginPaise: Minor, reservePct = DEFAULT_RESERVE_CONFIG.pct): Minor {
+export function computeReserveHold(marginPaise: Minor, reservePct: number = DEFAULT_RESERVE_CONFIG.pct): Minor {
   if (marginPaise <= 0) return 0;
   return percentOf(marginPaise, reservePct);
 }

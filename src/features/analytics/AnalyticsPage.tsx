@@ -7,11 +7,14 @@ import { ErrorState, Note, PageHeader, Panel, Segmented } from "@/components/adm
 import { QueueTable, type Column } from "@/components/admin/QueueTable";
 import { DAY, toIstIsoDate } from "@/lib/datetime";
 import { safeExternalHref } from "@/lib/safe-url";
-import type { BrandKey, FunnelStep, MonthlyCohortRow } from "@/types/domain";
+import type { AcquisitionSourceRow, BrandKey, FunnelStep, MonthlyCohortRow } from "@/types/domain";
+
+type RangeKey = "30" | "90" | "365";
 
 export default function AnalyticsPage() {
   const [brand, setBrand] = useState<BrandKey>("assignx");
-  const from = toIstIsoDate(Date.now() - 90 * DAY);
+  const [range, setRange] = useState<RangeKey>("90");
+  const from = toIstIsoDate(Date.now() - (Number(range) - 1) * DAY);
   const to = toIstIsoDate(Date.now());
 
   const analyticsQuery = useQuery({
@@ -35,7 +38,7 @@ export default function AnalyticsPage() {
       align: "right",
       cell: (r) => (
         <span className="tabular text-pos-ink/75">
-          {r.medianHoursToNext === null ? "Terminal" : `${r.medianHoursToNext} h`}
+          {r.medianHoursToNext === null ? "-" : `${r.medianHoursToNext} h`}
         </span>
       ),
     },
@@ -47,16 +50,34 @@ export default function AnalyticsPage() {
     { key: "conv", header: "Converted", align: "right", cell: (r) => <span className="tabular">{r.converted}</span> },
     { key: "convPct", header: "Conversion %", align: "right", cell: (r) => <span className="tabular font-semibold">{r.conversionPct}%</span> },
     { key: "rep", header: "Repeat active", align: "right", cell: (r) => <span className="tabular">{r.repeatClients}</span> },
-    { key: "retPct", header: "Retention %", align: "right", cell: (r) => <span className="tabular font-semibold text-pos-green">{r.retentionPct}%</span> },
+    { key: "retPct", header: "Came back %", align: "right", cell: (r) => <span className="tabular font-semibold text-pos-green">{r.retentionPct}%</span> },
+  ];
+
+  const sourceColumns: Column<AcquisitionSourceRow>[] = [
+    { key: "source", header: "Source", cell: (r) => <span className="font-semibold capitalize text-pos-ink">{r.source.replace(/_/g, " ")}</span> },
+    { key: "clients", header: "Clients", align: "right", cell: (r) => <span className="tabular">{r.clients}</span> },
+    { key: "converted", header: "Paid", align: "right", cell: (r) => <span className="tabular">{r.converted}</span> },
+    { key: "pct", header: "Conversion %", align: "right", cell: (r) => <span className="tabular font-semibold">{r.conversionPct}%</span> },
   ];
 
   return (
     <div className="space-y-5">
       <PageHeader
-        kicker="Brand-isolated server funnels and retention"
+        kicker="Growth"
         title="Analytics"
-        sub="AssignX and Dolancer stay strictly separated with zero combined user identifiers, no brief text, and no embedded session recordings."
+        sub="Funnel, sign-up sources and repeat use. AssignX and Dolancer are always shown apart."
         actions={
+          <div className="flex flex-wrap items-center gap-2">
+          <Segmented
+            aria-label="Date range"
+            value={range}
+            onChange={setRange}
+            options={[
+              { value: "30", label: "30 days" },
+              { value: "90", label: "90 days" },
+              { value: "365", label: "12 months" },
+            ]}
+          />
           <Segmented
             aria-label="Select brand property"
             tone="sky"
@@ -67,15 +88,16 @@ export default function AnalyticsPage() {
               { value: "dolancer", label: "Dolancer (Doers)" },
             ]}
           />
+          </div>
         }
       />
 
       <Note tone="sky">
-        Privacy isolation: no project descriptions, titles, chat messages, or filenames are collected or shown in analytics. AssignX and Dolancer metrics never share identifiers.
+        Counts only. Project titles, briefs, messages and file names are never used here, and the two brands never share user IDs. Dates are in IST.
       </Note>
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1.15fr_0.85fr]">
-        <Panel title={`${brand === "assignx" ? "AssignX" : "Dolancer"} funnel`} sub="Step counts, drop-off %, and median progression time" flush>
+        <Panel title={`${brand === "assignx" ? "AssignX" : "Dolancer"} funnel`} sub="How many reach each step, how many drop off, and the typical wait to the next step" flush>
           <QueueTable
             rows={data?.funnel}
             columns={funnelColumns}
@@ -86,7 +108,7 @@ export default function AnalyticsPage() {
           />
         </Panel>
 
-        <Panel title="Funnel volume chart" sub="Counts across stages">
+        <Panel title="Funnel chart" sub="People at each step">
           <div className="h-72 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={data?.funnel ?? []} layout="vertical" margin={{ left: 24, right: 20 }}>
@@ -108,18 +130,40 @@ export default function AnalyticsPage() {
         </Panel>
       </div>
 
-      <Panel title="Acquisition, conversion, and retention by month" flush>
-        <QueueTable
-          rows={data?.cohorts}
-          columns={cohortColumns}
-          rowKey={(r) => r.month}
-          loading={analyticsQuery.isLoading}
-          caption="Monthly cohorts"
-          empty={{ title: "No cohort rows in range" }}
-        />
+      <Panel
+        title={brand === "assignx" ? "New clients by month" : "New doers by month"}
+        sub={brand === "assignx" ? "Paid at least once, and came back for a second paid task" : "Finished a first task, and came back for another"}
+        flush
+      >
+        {data && data.cohorts === null ? (
+          <p className="px-5 py-4 text-sm text-pos-ink/70">Monthly repeat numbers aren't available from the server yet.</p>
+        ) : (
+          <QueueTable
+            rows={data?.cohorts ?? undefined}
+            columns={cohortColumns}
+            rowKey={(r) => r.month}
+            loading={analyticsQuery.isLoading}
+            caption="New sign-ups by month"
+            empty={{ title: "No sign-ups in this range" }}
+          />
+        )}
       </Panel>
 
-      <Panel title="External analytics properties" sub="Links out to third-party analytics dashboards (session recordings are never embedded in AdminX)">
+      {brand === "assignx" ? (
+        <Panel title="Where clients came from" sub="Clients who sent a task in this range, by sign-up source" flush>
+          <QueueTable
+            rows={data?.bySource}
+            columns={sourceColumns}
+            rowKey={(r) => r.source}
+            loading={analyticsQuery.isLoading}
+            caption="Clients by source"
+            empty={{ title: "No source data in this range" }}
+          />
+        </Panel>
+      ) : null}
+
+      {(data?.externalDashboards ?? []).length > 0 ? (
+      <Panel title="Other analytics" sub="Opens in a new tab. Session recordings are never shown inside AdminX.">
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {(data?.externalDashboards ?? []).map((ext) => {
             const safeUrl = safeExternalHref(ext.url);
@@ -144,6 +188,7 @@ export default function AnalyticsPage() {
           })}
         </div>
       </Panel>
+      ) : null}
     </div>
   );
 }

@@ -11,28 +11,13 @@ import { Input } from "@/components/ui/field";
 import { Dialog, DialogContent } from "@/components/ui/overlay";
 import { Select } from "@/components/ui/select";
 import { formatIstDateTime } from "@/lib/datetime";
+import { env } from "@/lib/env";
+import { AUDIT_ACTION_LABEL, AUDIT_TARGET_LABEL, auditActionLabel } from "@/lib/labels";
 import type { AuditAction, AuditLogEntry, AuditTargetType, UserRole } from "@/types/domain";
 
 const ACTION_OPTIONS: { value: AuditAction | "ALL"; label: string }[] = [
   { value: "ALL", label: "All actions" },
-  { value: "QUOTE_SET", label: "Quote set" },
-  { value: "PAYMENT_CAPTURED", label: "Payment captured" },
-  { value: "REFUND_EXECUTED", label: "Refund executed" },
-  { value: "PAYOUT_EXECUTED", label: "Payout executed" },
-  { value: "RESERVE_HELD", label: "Reserve held" },
-  { value: "RESERVE_RELEASED", label: "Reserve released" },
-  { value: "ROLE_APPOINTED", label: "Role appointed" },
-  { value: "ROLE_REVOKED", label: "Role revoked" },
-  { value: "USER_SUSPENDED", label: "User suspended" },
-  { value: "USER_REMOVED", label: "User removed" },
-  { value: "USER_REINSTATED", label: "User reinstated" },
-  { value: "BLACKLIST_ADDED", label: "Blacklist added" },
-  { value: "BLACKLIST_REMOVED", label: "Blacklist removed" },
-  { value: "MESSAGE_MODERATED", label: "Message moderated" },
-  { value: "CONFIG_CHANGED", label: "Config changed" },
-  { value: "PNL_MANUAL_COST_UPDATED", label: "Manual opex updated" },
-  { value: "PII_VIEWED", label: "PII viewed" },
-  { value: "EXPORT_PII", label: "PII export" },
+  ...(Object.keys(AUDIT_ACTION_LABEL) as AuditAction[]).map((value) => ({ value, label: AUDIT_ACTION_LABEL[value] })),
 ];
 
 const ROLE_OPTIONS: { value: UserRole | "ALL"; label: string }[] = [
@@ -45,15 +30,12 @@ const ROLE_OPTIONS: { value: UserRole | "ALL"; label: string }[] = [
 ];
 
 const TARGET_TYPE_OPTIONS: { value: AuditTargetType | "ALL"; label: string }[] = [
-  { value: "ALL", label: "All target types" },
-  { value: "project", label: "Project" },
-  { value: "user", label: "User" },
-  { value: "config", label: "Config" },
-  { value: "blacklist", label: "Blacklist" },
-  { value: "pnl", label: "P&L" },
-  { value: "export", label: "Export" },
-  { value: "message", label: "Message" },
+  { value: "ALL", label: "All targets" },
+  ...(Object.keys(AUDIT_TARGET_LABEL) as AuditTargetType[]).map((value) => ({ value, label: AUDIT_TARGET_LABEL[value] })),
 ];
+
+/** AX-007 has no role filter yet (asked in docs/BACKEND-ASKS.md), so it is only offered in the demo. */
+const ROLE_FILTER_AVAILABLE = env.demoMode;
 
 function summarizeDiff(before: Record<string, unknown> | null, after: Record<string, unknown> | null): string {
   const bStr = before ? JSON.stringify(before) : "none";
@@ -85,7 +67,7 @@ export default function AuditLogPage() {
     queryFn: () =>
       fetchAuditLogs({
         actorId,
-        role,
+        role: ROLE_FILTER_AVAILABLE ? role : "ALL",
         action,
         targetType,
         targetId: targetId.trim() || undefined,
@@ -130,7 +112,7 @@ export default function AuditLogPage() {
       sort: (r) => r.action,
       cell: (r) => (
         <Pill tone={r.action.includes("REMOVED") || r.action.includes("REVOKED") ? "danger" : r.action.includes("PII") ? "warning" : "info"} dot={false}>
-          {r.action}
+          {auditActionLabel(r.action)}
         </Pill>
       ),
     },
@@ -139,7 +121,9 @@ export default function AuditLogPage() {
       header: "Target",
       cell: (r) => (
         <div className="min-w-0">
-          <span className="mr-1.5 text-[11px] font-semibold uppercase tracking-wide text-pos-ink/50">{r.target.type}</span>
+          <span className="mr-1.5 text-[11px] font-semibold uppercase tracking-wide text-pos-ink/50">
+            {AUDIT_TARGET_LABEL[r.target.type] ?? r.target.type}
+          </span>
           {r.target.type === "project" ? (
             <Link
               to={`/ledger/${encodeURIComponent(r.target.id)}`}
@@ -194,9 +178,9 @@ export default function AuditLogPage() {
   return (
     <div className="space-y-5">
       <PageHeader
-        kicker="Immutable governance record"
+        kicker="Permanent record"
         title="Audit log"
-        sub="Read-only record of every privileged action, money movement, role change, ban, moderation decision, and config edit."
+        sub="Every money movement, role change, ban, moderation decision and setting change. Nobody can edit or delete an entry."
         actions={
           <span className="inline-flex items-center gap-1.5 rounded-full bg-pos-ink px-3.5 py-1.5 text-xs font-medium text-pos-surface">
             <Lock className="h-3.5 w-3.5 text-mint" aria-hidden="true" /> Append-only
@@ -205,12 +189,18 @@ export default function AuditLogPage() {
       />
 
       <Note tone="sky">
-        Audit entries are append-only at the database and API layers. No role, including Founder, can edit or delete any row.
+        Entries can only be added. No one, including the founder, can change or delete one.
       </Note>
 
       <Panel
         title="Filter events"
-        sub={auditQuery.data ? `${auditQuery.data.total} matching entries` : "Loading audit history"}
+        sub={
+          auditQuery.data
+            ? typeof auditQuery.data.total === "number"
+              ? `${auditQuery.data.total} matching entries`
+              : "Newest first"
+            : "Loading audit history"
+        }
       >
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div className="min-w-0">
@@ -224,6 +214,7 @@ export default function AuditLogPage() {
               options={actorOptions}
             />
           </div>
+          {ROLE_FILTER_AVAILABLE ? (
           <div className="min-w-0">
             <Select
               aria-label="Filter by role"
@@ -235,6 +226,7 @@ export default function AuditLogPage() {
               options={ROLE_OPTIONS}
             />
           </div>
+          ) : null}
           <div className="min-w-0">
             <Select
               aria-label="Filter by action"
@@ -332,7 +324,10 @@ export default function AuditLogPage() {
 
         {auditQuery.data && (cursorStack.length > 0 || auditQuery.data.nextCursor) ? (
           <div className="flex items-center justify-between border-t border-pos-line px-5 py-3 text-xs text-pos-ink/60">
-            <span>Showing {auditQuery.data.items.length} of {auditQuery.data.total} entries</span>
+            <span>
+              Showing {auditQuery.data.items.length}
+              {typeof auditQuery.data.total === "number" ? ` of ${auditQuery.data.total}` : ""} entries
+            </span>
             <div className="flex items-center gap-2">
               <Button
                 size="xs"
@@ -361,7 +356,7 @@ export default function AuditLogPage() {
       <Dialog open={Boolean(selected)} onOpenChange={(o) => !o && setSelected(null)}>
         <DialogContent
           wide
-          title={selected ? `Audit entry ${selected.id}` : "Audit entry"}
+          title={selected ? auditActionLabel(selected.action) : "Audit entry"}
           description={selected ? `${formatIstDateTime(selected.at)} by ${selected.actor.name} (${selected.actor.role})` : undefined}
         >
           {selected ? (
@@ -369,12 +364,12 @@ export default function AuditLogPage() {
               <div className="grid grid-cols-1 gap-3 rounded-[12px] bg-pos-muted p-3.5 sm:grid-cols-3">
                 <div>
                   <p className="text-[11px] font-semibold uppercase text-pos-ink/55">Action</p>
-                  <p className="mt-0.5 font-semibold text-pos-ink">{selected.action}</p>
+                  <p className="mt-0.5 font-semibold text-pos-ink">{auditActionLabel(selected.action)}</p>
                 </div>
                 <div>
                   <p className="text-[11px] font-semibold uppercase text-pos-ink/55">Target</p>
                   <p className="mt-0.5 font-semibold text-pos-ink">
-                    {selected.target.type}: {selected.target.label ?? selected.target.id}
+                    {AUDIT_TARGET_LABEL[selected.target.type] ?? selected.target.type}: {selected.target.label ?? selected.target.id}
                   </p>
                 </div>
                 <div>

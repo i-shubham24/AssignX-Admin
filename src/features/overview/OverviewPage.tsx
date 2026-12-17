@@ -17,7 +17,7 @@ import { ErrorState, Note, PageHeader, Panel, StatTile } from "@/components/admi
 import { Code, Pill, StatusPill } from "@/components/admin/pills";
 import { PixelField } from "@/components/admin/primitives";
 import { QueueTable, type Column } from "@/components/admin/QueueTable";
-import { PROJECT_STATUS_META, PROJECT_STATUS_ORDER, QUEUE_META } from "@/lib/config";
+import { DEADLINE_QUEUES, PROJECT_STATUS_META, PROJECT_STATUS_ORDER, QUEUE_META } from "@/lib/config";
 import { formatIstDayHeading, formatRelative, formatSpan, MINUTE } from "@/lib/datetime";
 import { formatInrShort } from "@/lib/money";
 import type { LiveAlertItem, QueueHealthRow, SlaBreachItem } from "@/types/domain";
@@ -30,6 +30,9 @@ export default function OverviewPage() {
   const overviewQuery = useQuery({
     queryKey: ["admin", "overview"],
     queryFn: fetchOverview,
+    // A live picture: refresh every minute while the tab is visible.
+    refetchInterval: 60_000,
+    refetchIntervalInBackground: false,
   });
 
   if (overviewQuery.error) {
@@ -70,7 +73,7 @@ export default function OverviewPage() {
       sort: (r) => r.breached,
       cell: (r) => (
         <Pill tone={r.breached > 0 ? "danger" : "success"}>
-          {r.breached > 0 ? `${r.breached} breached` : "Within SLA"}
+          {r.breached > 0 ? `${r.breached} late` : "On time"}
         </Pill>
       ),
     },
@@ -83,10 +86,18 @@ export default function OverviewPage() {
     },
     {
       key: "target",
-      header: "SLA target",
+      header: "Time target",
       align: "right",
       sort: (r) => r.slaTargetMinutes,
-      cell: (r) => <span className="tabular text-pos-ink/60">{formatSpan(r.slaTargetMinutes * MINUTE)}</span>,
+      cell: (r) => (
+        <span className="tabular text-pos-ink/60">
+          {DEADLINE_QUEUES.has(r.queue)
+            ? "Project deadline"
+            : Number.isFinite(r.slaTargetMinutes) && r.slaTargetMinutes > 0
+              ? formatSpan(r.slaTargetMinutes * MINUTE)
+              : "Not set"}
+        </span>
+      ),
     },
   ];
 
@@ -110,7 +121,7 @@ export default function OverviewPage() {
     },
     {
       key: "overBy",
-      header: "Over SLA by",
+      header: "Late by",
       align: "right",
       sort: (r) => r.overByMinutes,
       cell: (r) => (
@@ -133,7 +144,7 @@ export default function OverviewPage() {
       <PageHeader
         kicker={formatIstDayHeading()}
         title="Control tower"
-        sub="Live operational picture across all 7 project statuses, 8 queues, SLA breaches, stalled alerts, and captured INR revenue."
+        sub="Projects by status, every queue, late items, alerts and money taken today. Refreshes every minute."
       />
 
       {/* SynTax Today Row: Mint Pixel Hero Card + 4 KPI StatTiles */}
@@ -168,7 +179,7 @@ export default function OverviewPage() {
               <div className="relative mt-auto flex flex-wrap items-end justify-between gap-3 pt-4">
                 <p className="text-[32px] font-semibold leading-none tracking-[-0.04em] tabular">
                   {formatSpan(topBreach.overByMinutes * MINUTE)}
-                  <span className="ml-1.5 text-[14px] font-medium tracking-normal">over SLA</span>
+                  <span className="ml-1.5 text-[14px] font-medium tracking-normal">late</span>
                 </p>
                 <button
                   type="button"
@@ -180,7 +191,7 @@ export default function OverviewPage() {
               </div>
             </>
           ) : (
-            <p className="relative mt-auto text-[18px] font-semibold">All queues within SLA.</p>
+            <p className="relative mt-auto text-[18px] font-semibold">Every queue is on time.</p>
           )}
         </div>
 
@@ -210,7 +221,7 @@ export default function OverviewPage() {
             to="/ledger"
           />
           <StatTile
-            label="SLA breaches"
+            label="Late in queue"
             tone="plain"
             loading={overviewQuery.isLoading}
             value={String(totalBreached)}
@@ -232,7 +243,7 @@ export default function OverviewPage() {
             <ShieldAlert className="h-4 w-4 shrink-0 text-sky" aria-hidden="true" />
             <span>Live alerts and stalled monitor</span>
             <span className="text-[12.5px] font-normal text-pos-ink/55">
-              identity checks, webhook health, queue age, 48h stale progress, stalled projects
+              identity leaks, payment webhooks, queue age, stale projects, projects in no queue
             </span>
           </h2>
           <ChevronDown className={`h-4 w-4 shrink-0 text-pos-ink/60 transition-transform ${radarOpen ? "" : "-rotate-90"}`} />
@@ -244,7 +255,7 @@ export default function OverviewPage() {
               initial={{ height: 0, opacity: 0 }}
               animate={{ height: "auto", opacity: 1 }}
               exit={{ height: 0, opacity: 0 }}
-              transition={{ duration: 0.25 }}
+              transition={{ type: "spring", stiffness: 320, damping: 34 }}
               className="overflow-hidden"
             >
               <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -347,7 +358,7 @@ export default function OverviewPage() {
           )}
         </Panel>
 
-        <Panel title="Queue health" sub="Counts, breached items, oldest age, and SLA targets across all 8 queues" flush>
+        <Panel title="Queue health" sub="How many are waiting, how many are late, the oldest wait and the target for each queue" flush>
           <QueueTable
             rows={data?.queues}
             columns={queueColumns}
@@ -360,18 +371,18 @@ export default function OverviewPage() {
       </div>
 
       {/* SLA Breaches List */}
-      <Panel title="Queue SLA breaches" sub="Click any breached project to open its full ledger trail" flush>
+      <Panel title="Late in queue" sub="Open a project to see its full history" flush>
         <QueueTable
           rows={data?.slaBreaches}
           columns={breachColumns}
           rowKey={(r) => r.id}
           href={(r) => `/ledger/${r.projectId}`}
           loading={overviewQuery.isLoading}
-          caption="Queue SLA breaches"
+          caption="Projects late in a queue"
           empty={{
             icon: <Clock />,
-            title: "No active SLA breaches",
-            body: "Every project in a queue is within its SLA target.",
+            title: "Nothing is late",
+            body: "Every project in a queue is within its time target.",
           }}
         />
       </Panel>

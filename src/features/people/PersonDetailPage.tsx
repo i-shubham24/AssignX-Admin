@@ -51,9 +51,9 @@ export default function PersonDetailPage() {
       setPiiError(null);
       void queryClient.invalidateQueries({ queryKey: ["admin", "audit"] });
       void queryClient.invalidateQueries({ queryKey: ["admin", "people", userId] });
-      toast.success("PII revealed and logged to audit trail.");
+      toast.success("Details shown. This view is recorded in the audit log.");
     },
-    onError: (err) => setPiiError(toUserError(err, "Could not reveal PII.")),
+    onError: (err) => setPiiError(toUserError(err, "Could not show these details.")),
   });
 
   if (detailQuery.isLoading) {
@@ -81,7 +81,7 @@ export default function PersonDetailPage() {
     e.preventDefault();
     setPiiError(null);
     if (needsStepUpReauth()) {
-      setPiiOpen(false);
+      // Keep the reason dialog open under the code prompt so a server error still shows.
       setReauthOpen(true);
       return;
     }
@@ -107,7 +107,7 @@ export default function PersonDetailPage() {
           u.doerProfile ? (
             revealedPii ? (
               <Button variant="outline" onClick={() => setRevealedPii(null)}>
-                <EyeOff className="h-4 w-4" /> Hide PII
+                <EyeOff className="h-4 w-4" /> Hide details
               </Button>
             ) : (
               <Button
@@ -117,7 +117,7 @@ export default function PersonDetailPage() {
                   setPiiOpen(true);
                 }}
               >
-                <Eye className="h-4 w-4" /> Unmask PII (audited)
+                <Eye className="h-4 w-4" /> Show PAN and bank details
               </Button>
             )
           ) : null
@@ -163,7 +163,7 @@ export default function PersonDetailPage() {
           />
         </Panel>
 
-        <Panel title="Protected PII and payout record" sub="Masked by default; unmasking writes a PII_VIEWED audit record">
+        <Panel title="Protected PII and payout record" sub="Hidden by default. Showing them is recorded in the audit log.">
           {!u.doerProfile ? (
             <p className="text-sm text-pos-ink/60">No encrypted PAN or bank payout details on this role.</p>
           ) : revealedPii ? (
@@ -177,14 +177,14 @@ export default function PersonDetailPage() {
                   { k: "PAN", v: <Code>{revealedPii.panNumber ?? "Not on file"}</Code> },
                   { k: "Account / UPI", v: <Code>{revealedPii.bankAccountOrUpi ?? "Not on file"}</Code> },
                   { k: "IFSC / Status", v: revealedPii.ifscOrHandle ?? "Verified" },
-                  { k: "Retention", v: revealedPii.documentsNote ?? "DPDPA retention active" },
+                  { k: "Retention", v: revealedPii.documentsNote ?? "Kept under the data retention policy" },
                 ]}
               />
             </div>
           ) : (
             <div className="space-y-3">
               <Note tone="muted">
-                PAN and bank details are hidden by default. Click <strong>Unmask PII</strong> to view and record an audit entry.
+                PAN and bank details are hidden by default. Use <strong>Show PAN and bank details</strong> to see them. Each view is recorded.
               </Note>
               <KeyValue
                 cols={2}
@@ -255,21 +255,21 @@ export default function PersonDetailPage() {
       {/* Unmask PII Reason Dialog */}
       <Dialog open={piiOpen} onOpenChange={setPiiOpen}>
         <DialogContent
-          title="Unmask protected PII"
-          description="Opening PAN or payout bank details writes an immutable PII_VIEWED audit event."
+          title="Show PAN and bank details"
+          description="Say why you need them. Your name, the reason and the time go in the audit log."
           footer={
             <>
               <Button variant="outline" onClick={() => setPiiOpen(false)}>
                 Cancel
               </Button>
               <Button type="submit" form="pii-reason-form" variant="primary" loading={unmaskMutation.isPending}>
-                Reveal PII
+                Show details
               </Button>
             </>
           }
         >
           <form id="pii-reason-form" onSubmit={submitUnmask} className="space-y-4">
-            <Field label="Reason for PII inspection" required error={piiError}>
+            <Field label="Why do you need these details?" required error={piiError}>
               {({ id }) => (
                 <Textarea
                   id={id}
@@ -287,7 +287,7 @@ export default function PersonDetailPage() {
       <ReauthDialog
         open={reauthOpen}
         onOpenChange={setReauthOpen}
-        actionLabel="Reveal unmasked PAN and bank details"
+        actionLabel="see PAN and bank details"
         onVerified={() => unmaskMutation.mutate()}
       />
     </div>

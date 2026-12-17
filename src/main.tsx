@@ -1,5 +1,9 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+// Fonts are bundled with the app so the console loads nothing from third-party hosts.
+import "@fontsource-variable/outfit";
+import "@fontsource-variable/plus-jakarta-sans";
+import "@fontsource-variable/jetbrains-mono";
 import "./index.css";
 import App from "./App";
 import { reloadPageForNewDeploy } from "./lib/lazy-with-retry";

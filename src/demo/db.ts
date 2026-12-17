@@ -1,12 +1,27 @@
 import {
+  DEADLINE_QUEUES,
   QUEUE_META,
   normalizeCategorySlug,
 } from "@/lib/config";
-import { DAY, MINUTE, getFinancialYear, getMonthKey } from "@/lib/datetime";
+import {
+  DAY,
+  MINUTE,
+  getFinancialYear,
+  getFyQuarter,
+  getMonthKey,
+  istDayEndMs,
+  istDayStartMs,
+  toIstIsoDate,
+} from "@/lib/datetime";
+import { buildExportBlob, type ExportTable } from "@/lib/export-file";
 import { computeCumulativeTds } from "@/lib/margin";
 import { marginPctValue, type Currency, type Minor } from "@/lib/money";
+import { CONFIG_META, isConfigKey, validateConfigValue } from "@/lib/config-keys";
 import { adminError } from "@/lib/user-error";
 import type {
+  AcquisitionSourceRow,
+  FunnelStep,
+  MonthlyCohortRow,
   AdminConsoleRole,
   AdminOperator,
   AnalyticsReport,
@@ -21,7 +36,8 @@ import type {
   ConfigValueMap,
   DirectoryUser,
   ExportFormat,
-  ExportJob,
+  ExportJobStatus,
+  ExportStartResult,
   ExportType,
   LiveAlertItem,
   OverviewSnapshot,
@@ -43,7 +59,6 @@ import type {
 import { createInitialSeed, simpleHash, type DemoDatabaseSnapshot } from "./seed";
 
 let dbState: DemoDatabaseSnapshot = createInitialSeed();
-const exportJobs = new Map<string, ExportJob>();
 let idCounter = 9000;
 const nextId = (prefix: string) => `${prefix}-${++idCounter}`;
 
@@ -138,7 +153,7 @@ export function getOverview(nowMs = Date.now()): OverviewSnapshot {
     projectsByStatus[p.status] += 1;
   }
 
-  const slaCfg = dbState.configs.sla_targets.value as ConfigValueMap["sla_targets"];
+  const slaCfg = configValue("sla");
   const targetByQueue = new Map<QueueKey, { target: number; escalateTo: string }>();
   for (const row of slaCfg) {
     targetByQueue.set(row.queue, { target: row.targetMinutes, escalateTo: row.escalateTo });
@@ -194,6 +209,24 @@ export function getOverview(nowMs = Date.now()): OverviewSnapshot {
       if (!p.queueEnteredAt) continue;
       const ageMinutes = Math.max(0, Math.floor((nowMs - new Date(p.queueEnteredAt).getTime()) / MINUTE));
       if (ageMinutes > oldestAgeMinutes) oldestAgeMinutes = ageMinutes;
+      if (DEADLINE_QUEUES.has(q)) {
+        // PRD 5.2 / OPS-001: active work breaches when the project deadline passes.
+        const deadlineMs = p.deadlineUtc ? new Date(p.deadlineUtc).getTime() : Number.NaN;
+        if (Number.isFinite(deadlineMs) && nowMs > deadlineMs) {
+          breached += 1;
+          slaBreaches.push({
+            id: `br-${p.id}-${q}`,
+            projectId: p.id,
+            projectCode: p.code,
+            projectTitle: p.title,
+            queue: q,
+            overByMinutes: Math.floor((nowMs - deadlineMs) / MINUTE),
+            breachedAt: new Date(deadlineMs).toISOString(),
+            escalatedTo: escalateTo,
+          });
+        }
+        continue;
+      }
       if (ageMinutes > targetMinutes) {
         breached += 1;
         const breachedAtMs = new Date(p.queueEnteredAt).getTime() + targetMinutes * MINUTE;
@@ -228,7 +261,8 @@ export function getOverview(nowMs = Date.now()): OverviewSnapshot {
       ((p.status === "awaiting_quote" || p.status === "in_progress" || p.status === "in_review") && p.currentQueue === null),
   );
 
-  const todayIso = new Date(nowMs).toISOString().slice(0, 10);
+  // "Today" is the IST calendar day (brief: dates in IST).
+  const todayIso = toIstIsoDate(nowMs);
   const currentMonth = getMonthKey(nowMs);
   let todayInrMinor = 0;
   let monthInrMinor = 0;
@@ -237,7 +271,7 @@ export function getOverview(nowMs = Date.now()): OverviewSnapshot {
 
   for (const p of dbState.projects) {
     if (!p.paidAt || p.paidInr <= 0) continue;
-    if (p.paidAt.slice(0, 10) === todayIso) {
+    if (toIstIsoDate(p.paidAt) === todayIso) {
       todayInrMinor += p.paidInr;
       capturedCountToday += 1;
     }
@@ -305,8 +339,8 @@ export function listAuditLogs(filters: AuditFilterInput = {}): {
   total: number;
 } {
   const limit = Math.min(Math.max(filters.limit ?? 50, 1), 100);
-  const fromMs = filters.from ? new Date(`${filters.from}T00:00:00.000Z`).getTime() : null;
-  const toMs = filters.to ? new Date(`${filters.to}T23:59:59.999Z`).getTime() : null;
+  const fromMs = filters.from ? istDayStartMs(filters.from) : null;
+  const toMs = filters.to ? istDayEndMs(filters.to) : null;
   const targetNeedle = filters.targetId?.trim().toLowerCase() ?? "";
 
   const filtered = dbState.auditLogs.filter((entry) => {
@@ -340,6 +374,19 @@ export function listStaff(): DirectoryUser[] {
       u.role === "FOUNDER" || u.role === "ADMIN" || u.role === "QQD" || u.role === "SUPERVISOR" || u.role === "SUPPORT",
     )
     .sort((a, b) => order[a.role] - order[b.role]);
+}
+
+/**
+ * Every path that changes a staff role or status runs this check: the change may never leave
+ * the platform without an active founder.
+ */
+function assertKeepsAFounder(target: DirectoryUser, nextRole: UserRole, nextStatus: DirectoryUser["status"]): void {
+  if (target.role !== "FOUNDER" || target.status !== "active") return;
+  if (nextRole === "FOUNDER" && nextStatus === "active") return;
+  const activeFounders = dbState.users.filter((u) => u.role === "FOUNDER" && u.status === "active");
+  if (activeFounders.length <= 1) {
+    throw adminError("You can't remove the last active founder.", 422, "LAST_FOUNDER");
+  }
 }
 
 export interface RoleActionInput {
@@ -385,17 +432,32 @@ export function mutateRole(input: RoleActionInput, actorId: string): DirectoryUs
     const phoneClash = dbState.users.find((u) => u.phoneE164 === phone);
     const clash = emailClash ?? phoneClash;
 
-    if (clash && (clash.role === "CLIENT" || clash.role === "DOER")) {
-      throw adminError(
-        `This email or phone is already registered as a ${clash.role.toLowerCase()}. Cross-surface identity policy prevents promoting clients or doers to staff.`,
-        409,
-        "CROSS_SURFACE",
-      );
+    for (const c of [emailClash, phoneClash]) {
+      if (c && (c.role === "CLIENT" || c.role === "DOER")) {
+        throw adminError(
+          `This email or phone already belongs to a ${c.role.toLowerCase()}. Clients and doers can't be made staff. Use a new work email and phone.`,
+          409,
+          "CROSS_SURFACE",
+        );
+      }
+    }
+    if (emailClash && phoneClash && emailClash.id !== phoneClash.id) {
+      throw adminError("This email and this phone belong to two different people. Check both and try again.", 409);
     }
 
     if (clash) {
       if ((clash.role === "ADMIN" || clash.role === "QQD" || clash.role === "FOUNDER") && actor.role !== "FOUNDER") {
         throw adminError("Only the founder can modify QQD or Admin accounts.", 403);
+      }
+      // Appointing an existing staff email changes that person's role. The same last-founder
+      // rule as revoke applies, and a founder is never demoted from this form.
+      assertKeepsAFounder(clash, input.role, "active");
+      if (clash.role === "FOUNDER") {
+        throw adminError(
+          "This email belongs to a founder. A founder's role can't be changed from the appoint form.",
+          422,
+          "FOUNDER_ROLE_CHANGE",
+        );
       }
       const before = { role: clash.role, status: clash.status };
       clash.role = input.role;
@@ -456,12 +518,7 @@ export function mutateRole(input: RoleActionInput, actorId: string): DirectoryUs
   if ((target.role === "QQD" || target.role === "ADMIN" || target.role === "FOUNDER") && actor.role !== "FOUNDER") {
     throw adminError("Only the founder can revoke QQD, Admin, or Founder roles.", 403);
   }
-  if (target.role === "FOUNDER") {
-    const activeFounders = dbState.users.filter((u) => u.role === "FOUNDER" && u.status === "active");
-    if (activeFounders.length <= 1) {
-      throw adminError("Cannot revoke the last active founder.", 422, "LAST_FOUNDER");
-    }
-  }
+  assertKeepsAFounder(target, target.role, "suspended");
   if (target.role === "SUPERVISOR" && (target.staffProfile?.activeProjectsCount ?? 0) > 0) {
     throw adminError(
       `This supervisor still has ${target.staffProfile?.activeProjectsCount} active projects. Reassign them before revoking.`,
@@ -497,89 +554,23 @@ export function getConfigHistory(key: ConfigKey): ConfigHistoryEntry[] {
 
 export function updateConfig<K extends ConfigKey>(
   key: K,
-  input: { value: ConfigValueMap[K]; expectedVersion: number; reason: string },
+  input: { value: ConfigValueMap[K]; expectedVersion: number; reason?: string },
   actorId: string,
-): ConfigEntry<K> {
+): { key: K; version: number } {
   const actor = requireAdminConsoleRole(actorId);
-  if (key === "revenue_split" && actor.role !== "FOUNDER") {
-    throw adminError("Only the founder can edit the revenue split.", 403);
+  if (!isConfigKey(key)) throw adminError("Configuration key not found.", 404);
+  if (CONFIG_META[key].founderOnly && actor.role !== "FOUNDER") {
+    throw adminError(`Only the founder can change ${CONFIG_META[key].label.toLowerCase()}.`, 403);
   }
   const current = dbState.configs[key] as ConfigEntry<K> | undefined;
   if (!current) throw adminError("Configuration key not found.", 404);
   if (input.expectedVersion !== current.version) {
     throw adminError("Someone changed this. Reload to see their version.", 409, "VERSION_CONFLICT");
   }
-  const reason = input.reason.trim();
-  if (reason.length < 3) {
-    throw adminError("Provide a short reason for this configuration change.", 400);
-  }
-
-  // Validate key invariants
-  if (key === "revenue_split") {
-    const split = input.value as ConfigValueMap["revenue_split"];
-    if (
-      !Number.isFinite(split.supervisorPct) ||
-      !Number.isFinite(split.doerPct) ||
-      !Number.isFinite(split.platformPct) ||
-      split.supervisorPct < 0 ||
-      split.doerPct < 0 ||
-      split.platformPct < 0
-    ) {
-      throw adminError("Split percentages must be non-negative numbers.", 400);
-    }
-    if (split.supervisorPct + split.doerPct + split.platformPct !== 100) {
-      throw adminError("Supervisor, Doer pool, and AssignX percentages must sum to 100%.", 400);
-    }
-  }
-  if (key === "credit_cap_pct") {
-    const cap = input.value as number;
-    if (!Number.isFinite(cap) || cap < 0 || cap > 100) {
-      throw adminError("Credit cap must be between 0% and 100%.", 400);
-    }
-  }
-  if (key === "referral_amounts") {
-    const ref = input.value as ConfigValueMap["referral_amounts"];
-    if (!Number.isFinite(ref.clientCreditInrPaise) || ref.clientCreditInrPaise < 0) {
-      throw adminError("Client referral credit cannot be negative.", 400);
-    }
-    if (ref.doerBonusInrPaise < 100_00 || ref.doerBonusInrPaise > 200_00) {
-      throw adminError("Doer referral cash bonus must stay between Rs 100 and Rs 200.", 400);
-    }
-  }
-  if (key === "tds_settings") {
-    const tds = input.value as ConfigValueMap["tds_settings"];
-    if (!tds.section.trim() || !Number.isFinite(tds.ratePct) || tds.ratePct < 0 || tds.ratePct > 30 || tds.thresholdInrPaise < 0) {
-      throw adminError("Invalid TDS settings: rate must be 0-30% and threshold non-negative.", 400);
-    }
-  }
-  if (key === "reserve_settings") {
-    const resCfg = input.value as ConfigValueMap["reserve_settings"];
-    if (!Number.isFinite(resCfg.pct) || resCfg.pct < 0 || resCfg.pct > 50 || !Number.isFinite(resCfg.holdDays) || resCfg.holdDays < 1 || resCfg.holdDays > 365) {
-      throw adminError("Invalid reserve settings: hold % must be 0-50 and hold days 1-365.", 400);
-    }
-  }
-  if (key === "categories") {
-    const cats = input.value as ConfigValueMap["categories"];
-    if (!Array.isArray(cats) || cats.length === 0) {
-      throw adminError("At least one category must be configured.", 400);
-    }
-    const seen = new Set<string>();
-    for (const c of cats) {
-      const slug = c.slug.trim();
-      if (!slug || seen.has(slug) || !c.label.trim() || !c.expertLabel.trim()) {
-        throw adminError("Every category needs a unique slug, display label, and expert label.", 400);
-      }
-      seen.add(slug);
-    }
-  }
-  if (key === "rate_reference") {
-    const rows = input.value as ConfigValueMap["rate_reference"];
-    for (const r of rows) {
-      if (!r.category.trim() || r.lowMinor < 0 || r.typicalMinor < r.lowMinor || r.highMinor < r.typicalMinor) {
-        throw adminError("Rate reference bounds must satisfy 0 <= Low <= Typical <= High.", 400);
-      }
-    }
-  }
+  // AX-006 PUT body is { value, expectedVersion }. A reason is optional until the backend accepts one.
+  const reason = (input.reason ?? "").trim() || null;
+  const invalid = validateConfigValue(key, input.value);
+  if (invalid) throw adminError(invalid, 400);
 
   const beforeValue = structuredClone(current.value);
   const nextVersion = current.version + 1;
@@ -587,8 +578,7 @@ export function updateConfig<K extends ConfigKey>(
 
   current.value = structuredClone(input.value);
   current.version = nextVersion;
-  current.updatedById = actor.id;
-  current.updatedByName = actor.fullName;
+  current.updatedBy = actor.fullName;
   current.updatedAt = nowIso;
 
   dbState.configHistory.unshift({
@@ -597,8 +587,7 @@ export function updateConfig<K extends ConfigKey>(
     version: nextVersion,
     beforeValue,
     afterValue: structuredClone(input.value),
-    updatedById: actor.id,
-    updatedByName: actor.fullName,
+    updatedBy: actor.fullName,
     updatedAt: nowIso,
     reason,
   });
@@ -606,13 +595,19 @@ export function updateConfig<K extends ConfigKey>(
   appendAudit({
     actor: { id: actor.id, name: actor.fullName, role: actor.role },
     action: "CONFIG_CHANGED",
-    target: { type: "config", id: key, label: current.label },
+    target: { type: "config", id: key, label: key },
     before: { version: input.expectedVersion, value: beforeValue },
     after: { version: nextVersion, value: input.value },
     reason,
   });
 
-  return structuredClone(current);
+  // AX-006 response.
+  return { key, version: nextVersion };
+}
+
+/** Reads a config value, for store rules that must follow what operators configured. */
+function configValue<K extends ConfigKey>(key: K): ConfigValueMap[K] {
+  return dbState.configs[key].value as ConfigValueMap[K];
 }
 
 /* 5. Projects Ledger (Read-only) ----------------------------------------- */
@@ -636,8 +631,8 @@ export function listLedgerProjects(filters: LedgerFilterInput = {}): {
   const q = (filters.q ?? "").trim().toLowerCase();
   const page = Math.max(1, filters.page ?? 1);
   const pageSize = Math.min(Math.max(10, filters.pageSize ?? 25), 100);
-  const fromMs = filters.from ? new Date(`${filters.from}T00:00:00.000Z`).getTime() : null;
-  const toMs = filters.to ? new Date(`${filters.to}T23:59:59.999Z`).getTime() : null;
+  const fromMs = filters.from ? istDayStartMs(filters.from) : null;
+  const toMs = filters.to ? istDayEndMs(filters.to) : null;
 
   const filtered = dbState.projects.filter((p) => {
     if (filters.status && filters.status !== "ALL" && p.status !== filters.status) return false;
@@ -690,7 +685,7 @@ export function getLedgerProjectDetail(projectIdOrCode: string): ProjectLedgerDe
 export function banUser(
   input: { userId: string; action: "suspend" | "remove" | "reinstate"; reason: string },
   actorId: string,
-): { user: DirectoryUser; payoutQueuedInr: Minor | null; affectedProjects: number } {
+): { user: DirectoryUser; payoutQueuedInr: Minor | null; pendingBalanceInr: Minor; affectedProjects: number } {
   const actor = requireAdminConsoleRole(actorId);
   const reason = input.reason.trim();
   if (reason.length < 5) {
@@ -825,7 +820,14 @@ export function banUser(
       // 2. Pay out outstanding cleared balance (FR-AX-006, BR-037)
       const cleared = dp.balanceAvailableInr;
       if (cleared > 0) {
-        const tds = computeCumulativeTds(cleared, dp.fyPaidTotalInr, dp.fyTdsDeductedInr);
+        const tdsCfg = configValue("tds");
+        const tds = computeCumulativeTds(
+          cleared,
+          dp.fyPaidTotalInr,
+          dp.fyTdsDeductedInr,
+          tdsCfg.ratePct,
+          tdsCfg.annualThresholdInrMinor,
+        );
         payoutQueuedInr = cleared;
         dp.balanceAvailableInr = 0;
         dp.fyPaidTotalInr += cleared;
@@ -860,7 +862,7 @@ export function banUser(
           match.status = "removed";
           proj.currentQueue = "sourcing";
           proj.queueEnteredAt = nowIso;
-          proj.status = "in_progress";
+          // The project keeps its status (a project in review stays in review); only the doer slot is reopened.
           affectedProjects += 1;
         }
       }
@@ -874,6 +876,8 @@ export function banUser(
       after: {
         status: "removed",
         payoutQueuedInr,
+        // Money not yet cleared stays owed to the doer and is paid when it clears (PRD 12.3).
+        pendingBalanceInr: user.doerProfile?.balancePendingInr ?? 0,
         affectedProjects,
       },
       reason,
@@ -892,7 +896,12 @@ export function banUser(
     createdAt: nowIso,
   });
 
-  return { user, payoutQueuedInr, affectedProjects };
+  return {
+    user,
+    payoutQueuedInr,
+    pendingBalanceInr: input.action === "remove" ? (user.doerProfile?.balancePendingInr ?? 0) : 0,
+    affectedProjects,
+  };
 }
 
 export function listBlacklist(): BlacklistEntry[] {
@@ -922,7 +931,7 @@ export function addBlacklistEntry(
     id: nextId("bl"),
     hashType: input.hashType,
     maskedIdentifier: masked,
-    hashValue: simpleHash(`${input.hashType.toUpperCase()}:${raw.toUpperCase()}`),
+    hashValue: simpleHash(`${input.hashType.toUpperCase()}:${input.hashType === "pan" ? raw.toUpperCase() : raw}`),
     reason,
     addedById: actor.id,
     addedByName: actor.fullName,
@@ -942,10 +951,10 @@ export function addBlacklistEntry(
   return entry;
 }
 
-export function removeBlacklistEntry(id: string, reason: string, actorId: string): void {
+export function removeBlacklistEntry(id: string, reason: string | undefined, actorId: string): void {
   const actor = requireAdminConsoleRole(actorId);
-  const cleanReason = reason.trim();
-  if (cleanReason.length < 5) {
+  const cleanReason = (reason ?? "").trim();
+  if (cleanReason.length > 0 && cleanReason.length < 5) {
     throw adminError("Provide a reason of at least 5 characters to remove a blacklist entry.", 400);
   }
   const index = dbState.blacklist.findIndex((b) => b.id === id);
@@ -959,25 +968,32 @@ export function removeBlacklistEntry(id: string, reason: string, actorId: string
     target: { type: "blacklist", id: removed.id, label: `${removed.hashType.toUpperCase()} ${removed.maskedIdentifier}` },
     before: { hashType: removed.hashType, maskedIdentifier: removed.maskedIdentifier },
     after: null,
-    reason: cleanReason,
+    reason: cleanReason || null,
   });
 }
 
 /* 7. Profit & Loss ------------------------------------------------------- */
 
-function monthKeysInRange(fromIso: string, toIso: string): string[] {
-  const keys = new Set<string>();
-  const start = new Date(`${fromIso}T00:00:00.000Z`).getTime();
-  const end = new Date(`${toIso}T23:59:59.999Z`).getTime();
-  for (let ms = start; ms <= end; ms += 15 * DAY) {
-    keys.add(getMonthKey(ms));
+/**
+ * Days of each calendar month covered by an inclusive YYYY-MM-DD range. Manual monthly costs are
+ * pro-rated by these days, so a custom range that touches part of a month gets part of its salaries.
+ */
+function monthCoverage(fromIso: string, toIso: string): Array<{ month: string; days: number; daysInMonth: number }> {
+  const out: Array<{ month: string; days: number; daysInMonth: number }> = [];
+  const start = Date.UTC(+fromIso.slice(0, 4), +fromIso.slice(5, 7) - 1, +fromIso.slice(8, 10));
+  const end = Date.UTC(+toIso.slice(0, 4), +toIso.slice(5, 7) - 1, +toIso.slice(8, 10));
+  for (let ms = start; ms <= end; ms += DAY) {
+    const d = new Date(ms);
+    const month = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+    const last = out[out.length - 1];
+    if (last && last.month === month) last.days += 1;
+    else out.push({ month, days: 1, daysInMonth: new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate() });
   }
-  keys.add(getMonthKey(end));
-  return [...keys].sort();
+  return out;
 }
 
 function getCategoryLabel(slug: string): string {
-  const cats = dbState.configs.categories.value as ConfigValueMap["categories"];
+  const cats = configValue("categories");
   const match = cats.find((c) => c.slug === normalizeCategorySlug(slug));
   return match?.label ?? slug;
 }
@@ -987,10 +1003,10 @@ export function getPnlReport(params: {
   to: string;
   groupBy: PnlGroupBy;
 }): PnlReport {
-  const fromMs = new Date(`${params.from}T00:00:00.000Z`).getTime();
-  const toMs = new Date(`${params.to}T23:59:59.999Z`).getTime();
+  const fromMs = istDayStartMs(params.from);
+  const toMs = istDayEndMs(params.to);
   if (!Number.isFinite(fromMs) || !Number.isFinite(toMs) || fromMs > toMs) {
-    throw adminError("Start date must be before or equal to end date.", 400);
+    throw adminError("Start date must be on or before the end date.", 400);
   }
 
   const inRangeProjects = dbState.projects.filter((p) => {
@@ -1024,15 +1040,15 @@ export function getPnlReport(params: {
   const grossMargin =
     netRevenue - doerCost - supervisorShare - paymentProcessing - chargebacks - creditsRedeemed;
 
-  const months = monthKeysInRange(params.from, params.to);
+  const coverage = monthCoverage(params.from, params.to);
   let salaries = 0;
   let otherOpex = 0;
-  for (const m of months) {
-    const manual = dbState.manualPnl[m];
-    if (manual) {
-      salaries += manual.salariesInrMinor;
-      otherOpex += manual.otherOpexInrMinor;
-    }
+  for (const c of coverage) {
+    const manual = dbState.manualPnl[c.month];
+    if (!manual) continue;
+    // Whole months count in full; part months are pro-rated by day (integer paise).
+    salaries += Math.round((manual.salariesInrMinor * c.days) / c.daysInMonth);
+    otherOpex += Math.round((manual.otherOpexInrMinor * c.days) / c.daysInMonth);
   }
   const netMargin = grossMargin - salaries - otherOpex;
 
@@ -1084,10 +1100,22 @@ export function getPnlReport(params: {
       groups.set(key, acc);
     }
 
+    const performance = (supervisorId: string): { onTimePct: number | null; avgRating: number | null } => {
+      const delivered = inRangeProjects.filter((p) => p.supervisorId === supervisorId && p.deliveredAt && p.deadlineUtc);
+      const onTime = delivered.filter((p) => p.deliveredAt! <= p.deadlineUtc!).length;
+      const projIds = new Set(inRangeProjects.filter((p) => p.supervisorId === supervisorId).map((p) => p.id));
+      const stars = dbState.ratings.filter((r) => r.subjectType === "SUPERVISOR" && projIds.has(r.projectId)).map((r) => r.stars);
+      return {
+        onTimePct: delivered.length ? Math.round((onTime / delivered.length) * 1000) / 10 : null,
+        avgRating: stars.length ? Math.round((stars.reduce((a, b) => a + b, 0) / stars.length) * 10) / 10 : null,
+      };
+    };
+
     return [...groups.entries()]
       .map(([key, g]) => {
         const rowGrossMargin = g.netRevenue - g.doerCost - g.supervisorShare - g.feesAndCredits;
         return {
+          ...(groupBy === "supervisor" && key !== "unassigned" ? performance(key) : {}),
           key,
           label: g.label,
           projects: g.projects,
@@ -1121,7 +1149,7 @@ export function getPnlReport(params: {
   });
 
   return {
-    period: { from: params.from, to: params.to, key: months[0] ?? getMonthKey(Date.now()), label: `${params.from} to ${params.to}` },
+    period: { from: params.from, to: params.to, key: coverage[0]?.month ?? getMonthKey(Date.now()), label: `${params.from} to ${params.to}` },
     currenciesPresent: [...currencies],
     totals: {
       grossRevenue,
@@ -1144,14 +1172,24 @@ export function getPnlReport(params: {
 }
 
 export function updateManualPnl(
-  input: { period: string; salariesInrMinor: Minor; otherOpexInrMinor: Minor; reason: string },
+  input: { period: string; salariesInrMinor: Minor; otherOpexInrMinor: Minor; reason?: string },
   actorId: string,
 ) {
   const actor = requireAdminConsoleRole(actorId);
+  // AX-002's PUT body has no reason yet. When one is sent it must say something.
+  const reason = input.reason === undefined ? null : input.reason.trim();
+  if (reason !== null && reason.length < 3) {
+    throw adminError("Give a short reason of at least 3 characters.", 400);
+  }
   if (!/^\d{4}-\d{2}$/.test(input.period)) {
     throw adminError("Period must be YYYY-MM.", 400);
   }
-  if (input.salariesInrMinor < 0 || input.otherOpexInrMinor < 0) {
+  if (
+    !Number.isInteger(input.salariesInrMinor) ||
+    !Number.isInteger(input.otherOpexInrMinor) ||
+    input.salariesInrMinor < 0 ||
+    input.otherOpexInrMinor < 0
+  ) {
     throw adminError("Costs cannot be negative.", 400);
   }
   const before = dbState.manualPnl[input.period] ?? { salariesInrMinor: 0, otherOpexInrMinor: 0 };
@@ -1169,7 +1207,7 @@ export function updateManualPnl(
     target: { type: "pnl", id: input.period, label: `P&L ${input.period}` },
     before: { salariesInrMinor: before.salariesInrMinor, otherOpexInrMinor: before.otherOpexInrMinor },
     after: { salariesInrMinor: input.salariesInrMinor, otherOpexInrMinor: input.otherOpexInrMinor },
-    reason: input.reason.trim() || "Updated monthly fixed operating costs",
+    reason,
   });
   return dbState.manualPnl[input.period]!;
 }
@@ -1178,73 +1216,78 @@ export function listManualPnlEntries() {
   return Object.values(dbState.manualPnl).sort((a, b) => (a.period < b.period ? 1 : -1));
 }
 
-/* 8. Financial Exports --------------------------------------------------- */
+/* 8. Financial Exports (AX-008) ------------------------------------------- */
 
-export function escapeCsv(val: unknown): string {
-  let str = String(val ?? "");
-  // Prevent CSV formula injection (CWE-1236) in Excel / Google Sheets for non-numeric text cells
-  if (/^[=+@\t\r]/.test(str) || (/^-/.test(str) && !/^-\d+(\.\d+)?$/.test(str))) {
-    str = `'${str}`;
-  }
-  if (/[",\r\n]/.test(str)) return `"${str.replace(/"/g, '""')}"`;
-  return str;
+export { escapeCsv } from "@/lib/export-file";
+
+const rupees = (paise: Minor) => (paise / 100).toFixed(2);
+
+export interface ExportParams {
+  type: ExportType;
+  from: string;
+  to: string;
+  format: ExportFormat;
 }
 
-export function startExportJob(
-  params: { type: ExportType; from: string; to: string; format: ExportFormat },
-  actorId: string,
-): ExportJob {
-  const actor = requireAdminConsoleRole(actorId);
-  const fromMs = new Date(`${params.from}T00:00:00.000Z`).getTime();
-  const toMs = new Date(`${params.to}T23:59:59.999Z`).getTime();
+/**
+ * Builds the rows for one export. Dates are IST calendar days. Shared by the demo download and
+ * the tests, so what is tested is what is downloaded.
+ */
+export function buildExportTable(params: Omit<ExportParams, "format">): { table: ExportTable; containsPan: boolean } {
+  const fromMs = istDayStartMs(params.from);
+  const toMs = istDayEndMs(params.to);
   if (!Number.isFinite(fromMs) || !Number.isFinite(toMs) || fromMs > toMs) {
-    throw adminError("Start date must be before or equal to end date.", 400);
+    throw adminError("Start date must be on or before the end date.", 400);
   }
-
-  const inRangeProjects = dbState.projects.filter((p) => {
-    if (!p.paidAt || p.paidInr <= 0) return false;
-    const ms = new Date(p.paidAt).getTime();
+  const inRange = (iso: string | null | undefined) => {
+    if (!iso) return false;
+    const ms = new Date(iso).getTime();
     return ms >= fromMs && ms <= toMs;
-  });
-
-  const pnl = getPnlReport({ from: params.from, to: params.to, groupBy: "category" });
-  const containsPii = params.type === "tds";
-
-  let headers: string[] = [];
-  let rows: unknown[][] = [];
-  let reconciledTotalInr: Minor | null = null;
+  };
+  const paidInRange = dbState.projects.filter((p) => p.paidInr > 0 && inRange(p.paidAt));
+  const sheetName = params.type;
 
   if (params.type === "ledger") {
-    headers = ["ProjectCode", "Category", "Status", "QuoteINR", "PaidINR", "RefundedINR", "DoerCostINR", "SupervisorShareINR", "GatewayFeeINR", "CreditsINR", "MarginINR", "PaidAtUTC"];
-    const paidRows = inRangeProjects.filter((p) => p.paidInr > 0);
-    rows = paidRows.map((p) => [
-      p.code,
-      p.category,
-      p.status,
-      ((p.quoteAmountInr ?? 0) / 100).toFixed(2),
-      (p.paidInr / 100).toFixed(2),
-      (p.refundedInr / 100).toFixed(2),
-      (p.doerCostInr / 100).toFixed(2),
-      (p.supervisorShareInr / 100).toFixed(2),
-      (p.gatewayFeeInr / 100).toFixed(2),
-      (p.creditsRedeemedInr / 100).toFixed(2),
-      (p.marginInr / 100).toFixed(2),
-      p.paidAt ?? "",
-    ]);
-    reconciledTotalInr = pnl.totals.netRevenue;
-  } else if (params.type === "tds") {
-    headers = ["DoerCode", "DoerName", "PAN_26Q", "Section", "FinancialYear", "GrossPaidINR", "TdsDeductedINR", "NetPaidINR"];
-    const byDoer = new Map<string, { code: string; name: string; pan: string; fy: string; gross: Minor; tds: Minor; net: Minor }>();
+    return {
+      containsPan: false,
+      table: {
+        sheetName,
+        headers: ["Project", "Category", "Status", "Quote (INR)", "Paid (INR)", "Refunded (INR)", "Doer cost (INR)", "Supervisor share (INR)", "Gateway fee (INR)", "Credits (INR)", "Margin (INR)", "Paid at (UTC)"],
+        rows: paidInRange.map((p) => [
+          p.code,
+          p.category,
+          p.status,
+          rupees(p.quoteAmountInr ?? 0),
+          rupees(p.paidInr),
+          rupees(p.refundedInr),
+          rupees(p.doerCostInr),
+          rupees(p.supervisorShareInr),
+          rupees(p.gatewayFeeInr),
+          rupees(p.creditsRedeemedInr),
+          rupees(p.marginInr),
+          p.paidAt ?? "",
+        ]),
+      },
+    };
+  }
+
+  if (params.type === "tds") {
+    // AX-008: one row per doer per quarter, 194J doer payouts only (no supervisor shares),
+    // full PAN only inside this file.
+    const groups = new Map<string, { code: string; name: string; pan: string; fy: string; quarter: string; gross: Minor; tds: Minor; net: Minor }>();
     for (const po of dbState.payouts) {
-      if (po.status !== "processed" || !po.processedAt) continue;
-      const ms = new Date(po.processedAt).getTime();
-      if (ms < fromMs || ms > toMs) continue;
+      if (po.status !== "processed" || !inRange(po.processedAt)) continue;
+      if (po.kind === "SUPERVISOR_SHARE") continue;
       const user = dbState.users.find((u) => u.id === po.recipientId);
-      const cur = byDoer.get(po.recipientId) ?? {
-        code: po.recipientCode ?? po.recipientId,
-        name: po.recipientName,
-        pan: user?.doerProfile?.maskedPan ?? "UNVERIFIED",
-        fy: po.financialYear,
+      if (!user || user.role !== "DOER") continue;
+      const q = getFyQuarter(po.processedAt!);
+      const key = `${po.recipientId}|${q.fy}|${q.quarter}`;
+      const cur = groups.get(key) ?? {
+        code: po.recipientCode ?? user.doerProfile?.doerCode ?? po.recipientId,
+        name: user.fullName,
+        pan: dbState.piiVault[user.id]?.pan ?? "PAN NOT ON FILE",
+        fy: q.fy,
+        quarter: `Q${q.quarter}`,
         gross: 0,
         tds: 0,
         net: 0,
@@ -1252,137 +1295,166 @@ export function startExportJob(
       cur.gross += po.grossPaise;
       cur.tds += po.tdsPaise;
       cur.net += po.netPaise;
-      byDoer.set(po.recipientId, cur);
+      groups.set(key, cur);
     }
-    rows = [...byDoer.values()].map((d) => [
-      d.code,
-      d.name,
-      d.pan,
-      "194J",
-      d.fy,
-      (d.gross / 100).toFixed(2),
-      (d.tds / 100).toFixed(2),
-      (d.net / 100).toFixed(2),
-    ]);
-    reconciledTotalInr = [...byDoer.values()].reduce((s, d) => s + d.gross, 0);
-  } else if (params.type === "gst") {
-    headers = ["InvoiceNumber", "Type", "SupplyBucket", "ProjectCode", "ClientGSTIN", "PlaceOfSupply", "TaxableINR", "CGST_INR", "SGST_INR", "IGST_INR", "TotalINR", "IssuedAtUTC"];
-    const invs = dbState.invoices.filter((inv) => {
-      const ms = new Date(inv.issuedAt).getTime();
-      return ms >= fromMs && ms <= toMs;
-    });
-    rows = invs.map((inv) => [
-      inv.number,
-      inv.type,
-      inv.isExport ? "EXPORT" : inv.clientGstin ? "B2B" : "B2C",
-      inv.projectCode,
-      inv.clientGstin ?? "",
-      inv.placeOfSupply,
-      (inv.taxableMinor / 100).toFixed(2),
-      (inv.cgstMinor / 100).toFixed(2),
-      (inv.sgstMinor / 100).toFixed(2),
-      (inv.igstMinor / 100).toFixed(2),
-      (inv.totalInrPaise / 100).toFixed(2),
-      inv.issuedAt,
-    ]);
-    reconciledTotalInr = invs
-      .filter((i) => i.type !== "CREDIT_NOTE")
-      .reduce((s, i) => s + i.totalInrPaise, 0);
-  } else if (params.type === "reconciliation") {
-    headers = ["ProjectCode", "RazorpayPaymentRef", "GrossCapturedINR", "GatewayFeeINR", "RefundedINR", "NetSettledINR", "MatchedStatus"];
-    const paid = inRangeProjects.filter((p) => p.paidInr > 0);
-    rows = paid.map((p) => [
-      p.code,
-      `pay_demo_${p.id.slice(-4)}`,
-      (p.paidInr / 100).toFixed(2),
-      (p.gatewayFeeInr / 100).toFixed(2),
-      (p.refundedInr / 100).toFixed(2),
-      ((p.paidInr - p.gatewayFeeInr - p.refundedInr) / 100).toFixed(2),
-      "MATCHED",
-    ]);
-    reconciledTotalInr = pnl.totals.netRevenue - pnl.totals.paymentProcessing;
-  } else if (params.type === "payouts") {
-    headers = ["PayoutID", "Kind", "DoerCode", "Recipient", "ProjectCode", "Status", "GrossINR", "TdsINR", "NetINR", "UTR", "ProcessedAtUTC"];
-    const pos = dbState.payouts.filter((po) => {
-      const ms = new Date(po.processedAt ?? po.eligibleAt).getTime();
-      return ms >= fromMs && ms <= toMs;
-    });
-    rows = pos.map((po) => [
-      po.id,
-      po.kind,
-      po.recipientCode ?? "",
-      po.recipientName,
-      po.projectCode ?? "",
-      po.status,
-      (po.grossPaise / 100).toFixed(2),
-      (po.tdsPaise / 100).toFixed(2),
-      (po.netPaise / 100).toFixed(2),
-      po.utr ?? "",
-      po.processedAt ?? "",
-    ]);
-    reconciledTotalInr = pos.filter((p) => p.status === "processed").reduce((s, p) => s + p.grossPaise, 0);
-  } else if (params.type === "invoices") {
-    headers = ["InvoiceNumber", "Type", "FinancialYear", "ProjectCode", "TotalINR", "IssuedAtUTC"];
-    const invs = dbState.invoices.filter((inv) => {
-      const ms = new Date(inv.issuedAt).getTime();
-      return ms >= fromMs && ms <= toMs;
-    });
-    rows = invs.map((inv) => [inv.number, inv.type, inv.financialYear, inv.projectCode, (inv.totalInrPaise / 100).toFixed(2), inv.issuedAt]);
-    reconciledTotalInr = invs.filter((i) => i.type !== "CREDIT_NOTE").reduce((s, i) => s + i.totalInrPaise, 0);
-  } else {
-    headers = ["AuditID", "TimeUTC", "ActorName", "ActorRole", "Action", "TargetType", "TargetID", "Reason", "IP"];
-    const logs = dbState.auditLogs.filter((a) => {
-      const ms = new Date(a.at).getTime();
-      return ms >= fromMs && ms <= toMs;
-    });
-    rows = logs.map((a) => [a.id, a.at, a.actor.name, a.actor.role, a.action, a.target.type, a.target.id, a.reason ?? "", a.ip]);
+    const tdsCfg = configValue("tds");
+    const rows = [...groups.values()]
+      .sort((a, b) => (a.fy + a.quarter + a.code).localeCompare(b.fy + b.quarter + b.code))
+      .map((d) => [d.code, d.name, d.pan, tdsCfg.section, d.fy, d.quarter, rupees(d.gross), rupees(d.tds), rupees(d.net)]);
+    return {
+      containsPan: true,
+      table: {
+        sheetName,
+        headers: ["Doer code", "Name", "PAN", "Section", "Financial year", "Quarter", "Gross paid (INR)", "TDS (INR)", "Net paid (INR)"],
+        rows,
+      },
+    };
   }
 
-  const csvBody = [headers.map(escapeCsv).join(","), ...rows.map((r) => r.map(escapeCsv).join(","))].join("\n");
-  const csvLines = `\uFEFF${csvBody}`;
-  const isLarge = rows.length > 25;
-  const exportId = nextId("exp");
-  const ext = params.format === "xlsx" ? "xlsx" : "csv";
-  const job: ExportJob = {
-    exportId,
-    type: params.type,
-    format: params.format,
-    from: params.from,
-    to: params.to,
-    status: isLarge ? "processing" : "ready",
-    progressPct: isLarge ? 45 : 100,
-    rowCount: rows.length,
-    containsPii,
-    reconciledTotalInr,
-    filename: `assignx-${params.type}-${params.from}-to-${params.to}.${ext}`,
-    downloadContent: csvLines,
-    createdAt: new Date().toISOString(),
+  if (params.type === "gst") {
+    const invs = dbState.invoices.filter((inv) => inRange(inv.issuedAt));
+    return {
+      containsPan: false,
+      table: {
+        sheetName,
+        headers: ["Invoice", "Type", "Supply", "Project", "Client GSTIN", "Place of supply", "Taxable (INR)", "CGST (INR)", "SGST (INR)", "IGST (INR)", "Total (INR)", "Issued at (UTC)"],
+        rows: invs.map((inv) => [
+          inv.number,
+          inv.type,
+          inv.isExport ? "EXPORT" : inv.clientGstin ? "B2B" : "B2C",
+          inv.projectCode,
+          inv.clientGstin ?? "",
+          inv.placeOfSupply,
+          rupees(inv.taxableMinor),
+          rupees(inv.cgstMinor),
+          rupees(inv.sgstMinor),
+          rupees(inv.igstMinor),
+          rupees(inv.totalInrPaise),
+          inv.issuedAt,
+        ]),
+      },
+    };
+  }
+
+  if (params.type === "reconciliation") {
+    // Matched on cash actually captured (quote minus credits), which is what Razorpay settles.
+    return {
+      containsPan: false,
+      table: {
+        sheetName,
+        headers: ["Project", "Razorpay payment", "Captured (INR)", "Gateway fee (INR)", "Refunded (INR)", "Net settled (INR)", "Match"],
+        rows: paidInRange.map((p) => {
+          const pay = (dbState.txByProject[p.id] ?? []).find((t) => t.type === "CLIENT_PAYMENT");
+          const captured = pay?.inrEquivalentPaise ?? p.paidInr - p.creditsRedeemedInr;
+          return [
+            p.code,
+            pay?.providerRef ?? "",
+            rupees(captured),
+            rupees(p.gatewayFeeInr),
+            rupees(p.refundedInr),
+            rupees(captured - p.gatewayFeeInr - p.refundedInr),
+            pay ? "MATCHED" : "MISSING PAYMENT",
+          ];
+        }),
+      },
+    };
+  }
+
+  if (params.type === "payouts") {
+    const pos = dbState.payouts.filter((po) => inRange(po.processedAt ?? po.eligibleAt));
+    return {
+      containsPan: false,
+      table: {
+        sheetName,
+        headers: ["Payout", "Kind", "Recipient code", "Recipient", "Project", "Status", "Gross (INR)", "TDS (INR)", "Net (INR)", "UTR", "Processed at (UTC)"],
+        rows: pos.map((po) => [
+          po.id,
+          po.kind,
+          po.recipientCode ?? "",
+          po.recipientName,
+          po.projectCode ?? "",
+          po.status,
+          rupees(po.grossPaise),
+          rupees(po.tdsPaise),
+          rupees(po.netPaise),
+          po.utr ?? "",
+          po.processedAt ?? "",
+        ]),
+      },
+    };
+  }
+
+  if (params.type === "invoices") {
+    const invs = dbState.invoices.filter((inv) => inRange(inv.issuedAt));
+    return {
+      containsPan: false,
+      table: {
+        sheetName,
+        headers: ["Invoice", "Type", "Financial year", "Project", "Total (INR)", "Issued at (UTC)"],
+        rows: invs.map((inv) => [inv.number, inv.type, inv.financialYear, inv.projectCode, rupees(inv.totalInrPaise), inv.issuedAt]),
+      },
+    };
+  }
+
+  const logs = dbState.auditLogs.filter((a) => inRange(a.at));
+  return {
+    containsPan: false,
+    table: {
+      sheetName,
+      headers: ["Audit id", "Time (UTC)", "Actor", "Actor role", "Action", "Target type", "Target id", "Reason", "IP"],
+      rows: logs.map((a) => [a.id, a.at, a.actor.name, a.actor.role, a.action, a.target.type, a.target.id, a.reason ?? "", a.ip]),
+    },
   };
-
-  exportJobs.set(exportId, job);
-
-  if (containsPii) {
-    appendAudit({
-      actor: { id: actor.id, name: actor.fullName, role: actor.role },
-      action: "EXPORT_PII",
-      target: { type: "export", id: exportId, label: `${params.type.toUpperCase()} (${params.from} to ${params.to})` },
-      before: null,
-      after: { type: params.type, format: params.format, rowCount: rows.length, containsPan: true },
-      reason: "Generated 26Q TDS export containing PAN",
-    });
-  }
-
-  return structuredClone(job);
 }
 
-export function pollExportJob(exportId: string): ExportJob {
-  const job = exportJobs.get(exportId);
-  if (!job) throw adminError("Export job not found.", 404);
-  if (job.status !== "ready") {
-    job.progressPct = 100;
-    job.status = "ready";
+interface DemoExportJob {
+  blob: Blob;
+  filename: string;
+  polls: number;
+  createdAt: string;
+}
+
+const exportJobs = new Map<string, DemoExportJob>();
+/** Above this many rows the demo answers like AX-008 does for large ranges: 202 and a job. */
+const EXPORT_JOB_ROW_THRESHOLD = 60;
+
+export function startExportJob(params: ExportParams, actorId: string): ExportStartResult {
+  const actor = requireAdminConsoleRole(actorId);
+  const { table, containsPan } = buildExportTable(params);
+  const filename = `assignx-${params.type}-${params.from}-to-${params.to}.${params.format}`;
+  const exportId = nextId("exp");
+
+  // Every export is audited; the TDS file carries PAN and is audited as a PII export.
+  appendAudit({
+    actor: { id: actor.id, name: actor.fullName, role: actor.role },
+    action: containsPan ? "EXPORT_PII" : "EXPORT_CREATED",
+    target: { type: "export", id: exportId, label: `${params.type} ${params.from} to ${params.to}` },
+    before: null,
+    after: { type: params.type, format: params.format, from: params.from, to: params.to, rowCount: table.rows.length, containsPan },
+    reason: containsPan ? "TDS export with PAN for Form 26Q" : null,
+  });
+
+  const blob = buildExportBlob(table, params.format);
+  if (table.rows.length > EXPORT_JOB_ROW_THRESHOLD) {
+    exportJobs.set(exportId, { blob, filename, polls: 0, createdAt: new Date().toISOString() });
+    return { kind: "job", exportId };
   }
-  return structuredClone(job);
+  return { kind: "file", blob, filename };
+}
+
+/** AX-008 job poll: `{ status, url, expiresAt }`. The demo is ready on the second poll. */
+export function pollExportJob(exportId: string): ExportJobStatus {
+  const job = exportJobs.get(exportId);
+  if (!job) throw adminError("Export not found.", 404);
+  job.polls += 1;
+  if (job.polls < 2) return { status: "processing", url: null, expiresAt: null };
+  const url = typeof URL.createObjectURL === "function" ? URL.createObjectURL(job.blob) : `blob:demo/${exportId}`;
+  return { status: "ready", url, expiresAt: new Date(Date.now() + 15 * MINUTE).toISOString() };
+}
+
+/** Demo only: the filename the job will download as (a real server sets Content-Disposition). */
+export function demoExportFilename(exportId: string): string | null {
+  return exportJobs.get(exportId)?.filename ?? null;
 }
 
 /* 9. People Directory ---------------------------------------------------- */
@@ -1475,16 +1547,13 @@ export function unmaskPersonPii(userId: string, reason: string, actorId: string)
     reason: cleanReason,
   });
 
-  if (user.doerProfile) {
-    const suffix = user.doerProfile.doerCode.replace("R-", "");
+  const vault = dbState.piiVault[user.id];
+  if (user.doerProfile && vault) {
     return {
-      panNumber: user.doerProfile.maskedPan ?? null,
-      bankAccountOrUpi:
-        user.doerProfile.payoutMethod === "bank"
-          ? `329801000${suffix}`
-          : `${user.fullName.split(" ")[0]?.toLowerCase()}.${suffix}@okhdfcbank`,
-      ifscOrHandle: user.doerProfile.payoutMethod === "bank" ? "HDFC0001420" : "Verified VPA",
-      documentsNote: "Raw PAN document deleted within 30 days of verification per DPDPA retention rule; PAN hash retained.",
+      panNumber: vault.pan,
+      bankAccountOrUpi: vault.account,
+      ifscOrHandle: vault.ifscOrHandle,
+      documentsNote: "The PAN card image was deleted after verification. Only the number and its hash are kept.",
     };
   }
 
@@ -1492,95 +1561,130 @@ export function unmaskPersonPii(userId: string, reason: string, actorId: string)
     panNumber: null,
     bankAccountOrUpi: null,
     ifscOrHandle: null,
-    documentsNote: "No encrypted payout or PAN records on file for this account.",
+    documentsNote: "No PAN or payout account on file for this account.",
   };
 }
 
 /* 10. Analytics (Brand-isolated, zero PII/briefs) ------------------------- */
 
-export function getAnalyticsReport(params: { brand: BrandKey; from: string; to: string }): AnalyticsReport {
-  if (params.brand === "assignx") {
-    const submitted = dbState.projects.length;
-    const drafts = Math.round(submitted * 1.48);
-    const quoted = dbState.projects.filter((p) => p.quoteAmountInr !== null).length;
-    const paid = dbState.projects.filter((p) => p.paidInr > 0).length;
-    const delivered = dbState.projects.filter((p) => p.deliveredAt !== null).length;
-    const approved = dbState.projects.filter((p) => p.approvedAt !== null).length;
+function hoursBetweenMedian(pairs: Array<[string | null, string | null]>): number | null {
+  const hours = pairs
+    .filter((x): x is [string, string] => Boolean(x[0] && x[1]))
+    .map(([a, b]) => (Date.parse(b) - Date.parse(a)) / 3_600_000)
+    .filter((h) => h >= 0)
+    .sort((x, y) => x - y);
+  if (hours.length === 0) return null;
+  const mid = Math.floor(hours.length / 2);
+  const median = hours.length % 2 ? hours[mid]! : (hours[mid - 1]! + hours[mid]!) / 2;
+  return Math.round(median * 10) / 10;
+}
 
-    const steps = [
-      { step: "Drafts started", count: drafts, medianHoursToNext: 0.4 },
-      { step: "Tasks submitted", count: submitted, medianHoursToNext: 0.4 },
-      { step: "Quoted", count: quoted, medianHoursToNext: 2.1 },
-      { step: "Paid", count: paid, medianHoursToNext: 34.5 },
-      { step: "Delivered", count: delivered, medianHoursToNext: 5.8 },
-      { step: "Approved", count: approved, medianHoursToNext: null },
-    ];
-
-    const funnel = steps.map((s, i) => {
-      const prev = i === 0 ? s.count : steps[i - 1]!.count;
-      const dropOffPct = prev > 0 ? Math.round(((prev - s.count) / prev) * 1000) / 10 : 0;
-      return { ...s, dropOffPct };
-    });
-
-    return {
-      brand: "assignx",
-      from: params.from,
-      to: params.to,
-      funnel,
-      cohorts: [
-        { month: "2026-10", label: "Oct 2026", acquired: 18, converted: 14, conversionPct: 77.8, repeatClients: 6, retentionPct: 42.9 },
-        { month: "2026-11", label: "Nov 2026", acquired: 22, converted: 18, conversionPct: 81.8, repeatClients: 9, retentionPct: 50.0 },
-        { month: "2026-12", label: "Dec 2026", acquired: 20, converted: 15, conversionPct: 75.0, repeatClients: 7, retentionPct: 46.7 },
-      ],
-      externalDashboards: [
-        {
-          label: "AssignX Marketing & App Analytics",
-          description: "Separate client property: heatmaps, scroll depth, and form drop-off.",
-          url: "https://analytics.assignx.com",
-        },
-      ],
-    };
-  }
-
-  // Dolancer isolated funnel
-  const signups = 68;
-  const profilesCompleted = 54;
-  const docsSubmitted = 46;
-  const verified = dbState.users.filter((u) => u.role === "DOER" && u.doerProfile?.verificationStatus === "verified").length;
-  const firstOfferAccepted = 36;
-  const firstApproved = 31;
-
-  const steps = [
-    { step: "Signups started", count: signups, medianHoursToNext: 0.2 },
-    { step: "Profiles completed", count: profilesCompleted, medianHoursToNext: 6.5 },
-    { step: "Verification submitted", count: docsSubmitted, medianHoursToNext: 14.2 },
-    { step: "Verified Level 1", count: verified, medianHoursToNext: 28.0 },
-    { step: "First offer accepted", count: firstOfferAccepted, medianHoursToNext: 38.4 },
-    { step: "First project approved", count: firstApproved, medianHoursToNext: null },
-  ];
-
-  const funnel = steps.map((s, i) => {
+function toFunnel(steps: Array<{ step: string; count: number; medianHoursToNext: number | null }>): FunnelStep[] {
+  return steps.map((s, i) => {
     const prev = i === 0 ? s.count : steps[i - 1]!.count;
     const dropOffPct = prev > 0 ? Math.round(((prev - s.count) / prev) * 1000) / 10 : 0;
     return { ...s, dropOffPct };
   });
+}
 
-  return {
-    brand: "dolancer",
-    from: params.from,
-    to: params.to,
-    funnel,
-    cohorts: [
-      { month: "2026-10", label: "Oct 2026", acquired: 16, converted: 11, conversionPct: 68.8, repeatClients: 9, retentionPct: 81.8 },
-      { month: "2026-11", label: "Nov 2026", acquired: 14, converted: 10, conversionPct: 71.4, repeatClients: 8, retentionPct: 80.0 },
-      { month: "2026-12", label: "Dec 2026", acquired: 10, converted: 7, conversionPct: 70.0, repeatClients: 6, retentionPct: 85.7 },
-    ],
-    externalDashboards: [
-      {
-        label: "Dolancer Doer Funnel Analytics",
-        description: "Isolated doer property: zero shared user identifiers with AssignX.",
-        url: "https://analytics.dolancer.in",
-      },
-    ],
+const pct = (n: number, d: number) => (d > 0 ? Math.round((n / d) * 1000) / 10 : 0);
+
+/**
+ * Demo analytics, derived from the seeded records and limited to the chosen IST date range.
+ * Server-side counts only (no titles, briefs, chat or file names), per brand, never combined.
+ */
+export function getAnalyticsReport(params: { brand: BrandKey; from: string; to: string }): AnalyticsReport {
+  const fromMs = istDayStartMs(params.from);
+  const toMs = istDayEndMs(params.to);
+  const inRange = (iso: string | null | undefined) => {
+    if (!iso) return false;
+    const t = Date.parse(iso);
+    return t >= fromMs && t <= toMs;
   };
+  const months = monthCoverage(params.from, params.to).map((m) => m.month);
+
+  if (params.brand === "assignx") {
+    const projects = dbState.projects.filter((p) => inRange(p.createdAt));
+    const quoted = projects.filter((p) => p.quoteAmountInr !== null);
+    const paid = projects.filter((p) => p.paidAt !== null);
+    const delivered = projects.filter((p) => p.deliveredAt !== null);
+    const approved = projects.filter((p) => p.approvedAt !== null);
+    const funnel = toFunnel([
+      { step: "Tasks submitted", count: projects.length, medianHoursToNext: hoursBetweenMedian(quoted.map((p) => [p.createdAt, quoteTimeFor(p.id)])) },
+      { step: "Quoted", count: quoted.length, medianHoursToNext: hoursBetweenMedian(paid.map((p) => [quoteTimeFor(p.id), p.paidAt])) },
+      { step: "Paid", count: paid.length, medianHoursToNext: hoursBetweenMedian(delivered.map((p) => [p.paidAt, p.deliveredAt])) },
+      { step: "Delivered", count: delivered.length, medianHoursToNext: hoursBetweenMedian(approved.map((p) => [p.deliveredAt, p.approvedAt])) },
+      { step: "Approved", count: approved.length, medianHoursToNext: null },
+    ]);
+
+    // A client joins the cohort of the month they first submitted a task.
+    const firstByClient = new Map<string, string>();
+    for (const p of [...dbState.projects].sort((x, y) => x.createdAt.localeCompare(y.createdAt))) {
+      if (!firstByClient.has(p.clientId)) firstByClient.set(p.clientId, p.createdAt);
+    }
+    const cohorts: MonthlyCohortRow[] = months.map((month) => {
+      const clients = [...firstByClient.entries()].filter(([, at]) => toIstIsoDate(Date.parse(at)).slice(0, 7) === month && inRange(at)).map(([id]) => id);
+      const converted = clients.filter((id) => dbState.projects.some((p) => p.clientId === id && p.paidAt));
+      const repeat = converted.filter((id) => dbState.projects.filter((p) => p.clientId === id && p.paidAt).length > 1);
+      return {
+        month,
+        label: new Date(`${month}-01T00:00:00Z`).toLocaleDateString("en-IN", { month: "short", year: "numeric", timeZone: "UTC" }),
+        acquired: clients.length,
+        converted: converted.length,
+        conversionPct: pct(converted.length, clients.length),
+        repeatClients: repeat.length,
+        retentionPct: pct(repeat.length, converted.length),
+      };
+    });
+
+    const sources = new Map<string, { clients: Set<string>; paid: Set<string> }>();
+    for (const p of projects) {
+      const g = sources.get(p.acquisitionSource) ?? { clients: new Set(), paid: new Set() };
+      g.clients.add(p.clientId);
+      if (p.paidAt) g.paid.add(p.clientId);
+      sources.set(p.acquisitionSource, g);
+    }
+    const bySource: AcquisitionSourceRow[] = [...sources.entries()]
+      .map(([source, g]) => ({ source, clients: g.clients.size, converted: g.paid.size, conversionPct: pct(g.paid.size, g.clients.size) }))
+      .sort((x, y) => y.clients - x.clients);
+
+    return { brand: "assignx", from: params.from, to: params.to, funnel, cohorts, bySource, externalDashboards: [] };
+  }
+
+  // Dolancer: doers who signed up in range, never joined with client data.
+  const allocations = Object.values(dbState.doersByProject).flat();
+  const doers = dbState.users.filter((u) => u.role === "DOER" && inRange(u.createdAt));
+  const submitted = doers.filter((u) => u.doerProfile && u.doerProfile.verificationStatus !== "unverified");
+  const verified = doers.filter((u) => u.doerProfile?.verificationStatus === "verified");
+  const accepted = verified.filter((u) => allocations.some((a) => a.doerId === u.id && a.status !== "offered" && a.status !== "declined" && a.status !== "expired"));
+  const completed = accepted.filter((u) => allocations.some((a) => a.doerId === u.id && a.status === "completed"));
+  const funnel = toFunnel([
+    { step: "Signed up", count: doers.length, medianHoursToNext: null },
+    { step: "Sent documents", count: submitted.length, medianHoursToNext: null },
+    { step: "Verified", count: verified.length, medianHoursToNext: null },
+    { step: "First task accepted", count: accepted.length, medianHoursToNext: null },
+    { step: "First task approved", count: completed.length, medianHoursToNext: null },
+  ]);
+  const cohorts: MonthlyCohortRow[] = months.map((month) => {
+    const joined = doers.filter((u) => toIstIsoDate(Date.parse(u.createdAt)).slice(0, 7) === month);
+    const working = joined.filter((u) => allocations.some((a) => a.doerId === u.id && a.status === "completed"));
+    const repeat = working.filter((u) => allocations.filter((a) => a.doerId === u.id && a.status === "completed").length > 1);
+    return {
+      month,
+      label: new Date(`${month}-01T00:00:00Z`).toLocaleDateString("en-IN", { month: "short", year: "numeric", timeZone: "UTC" }),
+      acquired: joined.length,
+      converted: working.length,
+      conversionPct: pct(working.length, joined.length),
+      repeatClients: repeat.length,
+      retentionPct: pct(repeat.length, working.length),
+    };
+  });
+  return { brand: "dolancer", from: params.from, to: params.to, funnel, cohorts, bySource: [], externalDashboards: [] };
+}
+
+/** When the first quote was set for a project, from the quote history. */
+function quoteTimeFor(projectId: string): string | null {
+  const quotes = dbState.quotesByProject[projectId] ?? [];
+  const sorted = [...quotes].sort((a, b) => a.setAt.localeCompare(b.setAt));
+  return sorted[0]?.setAt ?? null;
 }

@@ -18,12 +18,28 @@ import { Field, Input, Textarea } from "@/components/ui/field";
 import { Dialog, DialogContent } from "@/components/ui/overlay";
 import { Select } from "@/components/ui/select";
 import { formatIstDateTime } from "@/lib/datetime";
+import { env } from "@/lib/env";
 import { toUserError } from "@/lib/user-error";
 import { useOperator, useSession } from "@/providers/session";
 import { ReauthDialog } from "@/features/shell/ReauthDialog";
 import type { BlacklistEntry, DirectoryUser } from "@/types/domain";
 
 type TabMode = "users" | "blacklist";
+
+/**
+ * AX-005 accepts a raw phone but only a server-side hash for PAN and bank. Until the server takes a
+ * raw PAN or account and hashes it itself (asked), live mode offers phone only.
+ */
+const BLACKLIST_TYPES: { value: "pan" | "phone" | "bank"; label: string }[] = env.demoMode
+  ? [
+      { value: "pan", label: "PAN number" },
+      { value: "phone", label: "Phone number" },
+      { value: "bank", label: "Bank account or UPI" },
+    ]
+  : [{ value: "phone", label: "Phone number" }];
+
+/** AX-005 DELETE takes no reason yet, so the demo is the only place one can be kept. */
+const REMOVAL_REASON_SAVED = env.demoMode;
 type BanActionKind = "suspend" | "remove" | "reinstate";
 
 function describeEffect(user: DirectoryUser, action: BanActionKind): string {
@@ -62,11 +78,12 @@ export default function BansPage() {
     doerName: string;
     doerCode: string;
     amountInr: number;
+    pendingInr: number;
     reassignedCount: number;
   } | null>(null);
 
   const [addBlOpen, setAddBlOpen] = useState(false);
-  const [blHashType, setBlHashType] = useState<"pan" | "phone" | "bank">("pan");
+  const [blHashType, setBlHashType] = useState<"pan" | "phone" | "bank">(BLACKLIST_TYPES[0]!.value);
   const [blIdentifier, setBlIdentifier] = useState("");
   const [blReason, setBlReason] = useState("");
   const [removeBlTarget, setRemoveBlTarget] = useState<BlacklistEntry | null>(null);
@@ -98,15 +115,20 @@ export default function BansPage() {
       void queryClient.invalidateQueries({ queryKey: ["admin", "blacklist"] });
       void queryClient.invalidateQueries({ queryKey: ["admin", "audit"] });
       void queryClient.invalidateQueries({ queryKey: ["admin", "ledger"] });
-      if (vars.action === "remove" && res.user.role === "DOER" && res.payoutQueuedInr !== null) {
+      // The live response may be smaller than the demo's; fall back to what the operator picked.
+      const target = res?.user ?? (peopleQuery.data?.items ?? []).find((u) => u.id === vars.userId);
+      const name = target?.fullName ?? "the account";
+      if (vars.action === "remove" && target?.role === "DOER") {
         setLastQueuedSettlement({
-          doerName: res.user.fullName,
-          doerCode: res.user.doerProfile?.doerCode ?? "",
-          amountInr: res.payoutQueuedInr,
-          reassignedCount: res.affectedProjects,
+          doerName: name,
+          doerCode: target.doerProfile?.doerCode ?? "",
+          amountInr: typeof res?.payoutQueuedInr === "number" ? res.payoutQueuedInr : 0,
+          pendingInr: typeof res?.pendingBalanceInr === "number" ? res.pendingBalanceInr : 0,
+          reassignedCount: typeof res?.affectedProjects === "number" ? res.affectedProjects : 0,
         });
       }
-      toast.success(`Updated ${res.user.fullName}: ${vars.action}.`);
+      const verb = vars.action === "suspend" ? "Suspended" : vars.action === "remove" ? "Removed" : "Reinstated";
+      toast.success(`${verb} ${name}.`);
       setModalAction(null);
       setReason("");
       setActionError(null);
@@ -142,9 +164,10 @@ export default function BansPage() {
     onError: (err) => setActionError(toUserError(err, "Could not remove blacklist entry.")),
   });
 
-  const runWithReauth = (closeOuterModal: () => void, fn: () => void) => {
+  // The action dialog stays open under the code prompt, so a server error after the
+  // check still shows inside it.
+  const runWithReauth = (fn: () => void) => {
     if (needsStepUpReauth()) {
-      closeOuterModal();
       setPendingAction(() => fn);
       setReauthOpen(true);
       return;
@@ -315,9 +338,9 @@ export default function BansPage() {
   return (
     <div className="space-y-5">
       <PageHeader
-        kicker="Moderation, settlement payouts, and identity hashes"
+        kicker="Moderation"
         title="Bans and blacklist"
-        sub="Suspend or remove clients and doers with required reason. Staff access is never banned here; use Roles to revoke staff."
+        sub="Suspend or remove clients and doers. Staff are handled in Roles."
         actions={
           <Segmented
             aria-label="Bans view"
@@ -325,7 +348,7 @@ export default function BansPage() {
             onChange={setTab}
             options={[
               { value: "users", label: "Clients & Doers", count: nonStaffUsers.length },
-              { value: "blacklist", label: "Blacklist hashes", count: blacklistQuery.data?.length ?? 0 },
+              { value: "blacklist", label: "Blacklist", count: blacklistQuery.data?.length ?? 0 },
             ]}
           />
         }
@@ -333,11 +356,22 @@ export default function BansPage() {
 
       {lastQueuedSettlement ? (
         <Note tone="mint">
-          <strong>Doer removal payout queued:</strong> {lastQueuedSettlement.doerName} ({lastQueuedSettlement.doerCode}) has an outstanding cleared balance settlement of{" "}
-          <Money amount={lastQueuedSettlement.amountInr} /> queued for QQD disbursement.{" "}
+          <strong>{lastQueuedSettlement.doerName} removed.</strong>{" "}
+          {lastQueuedSettlement.amountInr > 0 ? (
+            <>
+              <Money amount={lastQueuedSettlement.amountInr} /> they had already earned is with QQD to pay out.{" "}
+            </>
+          ) : (
+            "They had no earned balance waiting. "
+          )}
+          {lastQueuedSettlement.pendingInr > 0 ? (
+            <>
+              <Money amount={lastQueuedSettlement.pendingInr} /> not yet cleared is still owed and is paid when it clears.{" "}
+            </>
+          ) : null}
           {lastQueuedSettlement.reassignedCount > 0
-            ? `${lastQueuedSettlement.reassignedCount} active project(s) returned to supervisor sourcing.`
-            : "No active projects required reassignment."}
+            ? `${lastQueuedSettlement.reassignedCount} of their projects went back to the supervisor to find a new doer.`
+            : "None of their projects needed a new doer."}
         </Note>
       ) : null}
 
@@ -380,7 +414,7 @@ export default function BansPage() {
               empty={{
                 icon: <ShieldBan />,
                 title: "No clients or doers match this search",
-                body: "Adjust your search filter or switch to Blacklist hashes.",
+                body: "Try another search or open the blacklist.",
               }}
             />
           </Panel>
@@ -388,7 +422,7 @@ export default function BansPage() {
       ) : (
         <Panel
           title="Hash blacklist"
-          sub="Raw PAN numbers are never stored or displayed. Signups matching any PAN, phone, or bank hash are blocked."
+          sub="Only a masked value and a one-way hash are kept. Sign-ups and payout accounts that match are blocked."
           actions={
             <Button
               size="sm"
@@ -416,7 +450,7 @@ export default function BansPage() {
             empty={{
               icon: <ShieldAlert />,
               title: "Blacklist is empty",
-              body: "Entries are added automatically when a doer is removed, or manually by Admin/Founder.",
+              body: "Entries are added when a doer is removed, or by hand here.",
             }}
           />
         </Panel>
@@ -462,10 +496,7 @@ export default function BansPage() {
                   action: modalAction.action,
                   reason,
                 };
-                runWithReauth(
-                  () => setModalAction(null),
-                  () => banMutation.mutate(payload),
-                );
+                runWithReauth(() => banMutation.mutate(payload));
               }}
               className="space-y-4"
             >
@@ -481,7 +512,7 @@ export default function BansPage() {
                     <Money amount={modalAction.user.doerProfile.balanceAvailableInr} />
                   </p>
                   <p className="mt-1 text-xs text-pos-ink/70">
-                    Withholding earned cleared money on removal is prohibited. This amount queues for immediate QQD disbursement with applicable 194J TDS.
+                    Money a doer has already earned is always paid, even on removal. This goes to QQD to pay out, less TDS where it applies.
                   </p>
                 </div>
               ) : null}
@@ -508,7 +539,7 @@ export default function BansPage() {
       <Dialog open={addBlOpen} onOpenChange={setAddBlOpen}>
         <DialogContent
           title="Add manual blacklist entry"
-          description="Only one-way hash and masked identifier are stored. Raw PAN values are never persisted."
+          description="Only a masked value and a one-way hash are kept. The full number is never stored."
           footer={
             <>
               <Button variant="outline" onClick={() => setAddBlOpen(false)}>
@@ -538,10 +569,7 @@ export default function BansPage() {
                 return;
               }
               setActionError(null);
-              runWithReauth(
-                () => setAddBlOpen(false),
-                () => addBlMutation.mutate(),
-              );
+              runWithReauth(() => addBlMutation.mutate());
             }}
             className="space-y-4"
           >
@@ -551,15 +579,11 @@ export default function BansPage() {
                   aria-label="Identifier type"
                   value={blHashType}
                   onChange={setBlHashType}
-                  options={[
-                    { value: "pan", label: "PAN number" },
-                    { value: "phone", label: "Phone (E.164)" },
-                    { value: "bank", label: "Bank account / UPI" },
-                  ]}
+                  options={BLACKLIST_TYPES}
                 />
               )}
             </Field>
-            <Field label="Identifier value (hashed immediately)" required>
+            <Field label="Number" required>
               {({ id }) => (
                 <Input
                   id={id}
@@ -611,30 +635,37 @@ export default function BansPage() {
               id="remove-bl-form"
               onSubmit={(e) => {
                 e.preventDefault();
-                if (removeBlReason.trim().length < 5) {
+                if (REMOVAL_REASON_SAVED && removeBlReason.trim().length < 5) {
                   setActionError("Provide a reason of at least 5 characters.");
                   return;
                 }
                 setActionError(null);
                 const targetId = removeBlTarget.id;
-                runWithReauth(
-                  () => setRemoveBlTarget(null),
-                  () => removeBlMutation.mutate(targetId),
-                );
+                runWithReauth(() => removeBlMutation.mutate(targetId));
               }}
               className="space-y-4"
             >
+              {!REMOVAL_REASON_SAVED ? (
+                <p className="text-xs text-pos-ink/60">The audit log records who removed it and when.</p>
+              ) : null}
+              {actionError && !REMOVAL_REASON_SAVED ? (
+                <p role="alert" className="text-xs font-medium text-danger-ink">
+                  {actionError}
+                </p>
+              ) : null}
+              {REMOVAL_REASON_SAVED ? (
               <Field label="Reason" required error={actionError}>
                 {({ id }) => (
                   <Textarea
                     id={id}
                     required
-                    placeholder="Required reason logged to audit trail."
+                    placeholder="Shown in the audit log."
                     value={removeBlReason}
                     onChange={(e) => setRemoveBlReason(e.target.value)}
                   />
                 )}
               </Field>
+              ) : null}
             </form>
           ) : null}
         </DialogContent>
@@ -643,7 +674,7 @@ export default function BansPage() {
       <ReauthDialog
         open={reauthOpen}
         onOpenChange={setReauthOpen}
-        actionLabel="Execute moderation or blacklist change"
+        actionLabel="change this account or the blacklist"
         onVerified={() => {
           const fn = pendingAction;
           setPendingAction(null);

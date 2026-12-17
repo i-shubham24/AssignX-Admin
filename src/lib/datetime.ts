@@ -115,3 +115,26 @@ export function getFyQuarter(value: string | number | Date): { fy: string; quart
 export function getMonthKey(value: string | number | Date): string {
   return toIstIsoDate(value).slice(0, 7);
 }
+
+/** Start of a YYYY-MM-DD calendar day in IST, as epoch ms. Date filters are IST days, not UTC days. */
+export function istDayStartMs(isoDate: string): number {
+  return new Date(`${isoDate}T00:00:00.000+05:30`).getTime();
+}
+
+/** End of a YYYY-MM-DD calendar day in IST, as epoch ms. */
+export function istDayEndMs(isoDate: string): number {
+  return new Date(`${isoDate}T23:59:59.999+05:30`).getTime();
+}
+
+/**
+ * Calendar dates of an Indian financial-year quarter. `fyStartYear` 2026 means FY 2026-27,
+ * so Q1 is Apr-Jun 2026 and Q4 is Jan-Mar 2027.
+ */
+export function fyQuarterRange(fyStartYear: number, quarter: 1 | 2 | 3 | 4): { from: string; to: string } {
+  const startMonth = [4, 7, 10, 1][quarter - 1]!;
+  const year = quarter === 4 ? fyStartYear + 1 : fyStartYear;
+  const endMonth = startMonth + 2;
+  const lastDay = new Date(Date.UTC(year, endMonth, 0)).getUTCDate();
+  const mm = (n: number) => String(n).padStart(2, "0");
+  return { from: `${year}-${mm(startMonth)}-01`, to: `${year}-${mm(endMonth)}-${mm(lastDay)}` };
+}

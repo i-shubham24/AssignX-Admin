@@ -473,9 +473,9 @@ export function ProgressBar({
 
 export function DesktopViewportBanner() {
   return (
-    <div className="flex items-center gap-3 border-b border-warning-dot/30 bg-warning-bg px-4 py-2 text-xs font-medium text-warning-ink lg:hidden">
+    <div className="flex items-center gap-3 border-b border-warning-dot/30 bg-warning-bg px-4 py-2 text-xs font-medium text-warning-ink min-[1280px]:hidden">
       <Monitor className="h-4 w-4 shrink-0" aria-hidden="true" />
-      <span>AdminX is designed for desktop screens of at least 1280px width.</span>
+      <span>AdminX is built for screens at least 1280 pixels wide. Some tables may be cramped here.</span>
     </div>
   );
 }

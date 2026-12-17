@@ -17,6 +17,9 @@ import { useOperator, useSession } from "@/providers/session";
 import { ReauthDialog } from "@/features/shell/ReauthDialog";
 import type { DirectoryUser, StaffRole } from "@/types/domain";
 
+/** What AX-004 returns on success. The demo store returns the full user. */
+type RoleMutationResult = Partial<DirectoryUser> & { userId?: string; role?: string; status?: string };
+
 export default function RolesPage() {
   const operator = useOperator();
   const { needsStepUpReauth } = useSession();
@@ -45,15 +48,15 @@ export default function RolesPage() {
 
   const roleMutation = useMutation({
     mutationFn: (payload: Parameters<typeof mutateRole>[0]) => mutateRole(payload, operator.id),
-    onSuccess: (updated, vars) => {
+    onSuccess: (updatedRaw, vars) => {
+      const updated = updatedRaw as RoleMutationResult | undefined;
       void queryClient.invalidateQueries({ queryKey: ["admin", "roles"] });
       void queryClient.invalidateQueries({ queryKey: ["admin", "audit"] });
       void queryClient.invalidateQueries({ queryKey: ["admin", "people"] });
-      toast.success(
-        vars.action === "appoint"
-          ? `Appointed ${updated.fullName} as ${updated.role}.`
-          : `Revoked ${updated.fullName} (${updated.role}).`,
-      );
+      // AX-004 returns { userId, role, status }, so names come from what the operator typed.
+      const name = updated?.fullName ?? (vars.action === "appoint" ? vars.fullName : revokeTarget?.fullName) ?? vars.email;
+      const roleLabel = updated?.role ?? vars.role;
+      toast.success(vars.action === "appoint" ? `Appointed ${name} as ${roleLabel}.` : `Revoked ${name} (${roleLabel}).`);
       setAppointOpen(false);
       setRevokeTarget(null);
       setEmail("");
@@ -67,9 +70,10 @@ export default function RolesPage() {
     },
   });
 
-  const runWithReauth = (closeOuterModal: () => void, fn: () => void) => {
+  // The form dialog stays open under the code prompt, so a 403, 409 or 422 from the
+  // server still has somewhere to show.
+  const runWithReauth = (fn: () => void) => {
     if (needsStepUpReauth()) {
-      closeOuterModal();
       setPendingAction(() => fn);
       setReauthOpen(true);
       return;
@@ -120,10 +124,7 @@ export default function RolesPage() {
       role,
       reason,
     };
-    runWithReauth(
-      () => setAppointOpen(false),
-      () => roleMutation.mutate(payload),
-    );
+    runWithReauth(() => roleMutation.mutate(payload));
   };
 
   const submitRevoke = (e: React.FormEvent) => {
@@ -136,10 +137,7 @@ export default function RolesPage() {
       role: revokeTarget.role as StaffRole,
       reason,
     };
-    runWithReauth(
-      () => setRevokeTarget(null),
-      () => roleMutation.mutate(payload),
-    );
+    runWithReauth(() => roleMutation.mutate(payload));
   };
 
   const columns: Column<DirectoryUser>[] = [
@@ -225,9 +223,9 @@ export default function RolesPage() {
   return (
     <div className="space-y-5">
       <PageHeader
-        kicker="Staff authority and cross-surface identity protection"
+        kicker="Staff access"
         title="Roles"
-        sub="Appoint or revoke internal staff accounts. Clients and doers can never be promoted across surfaces."
+        sub="Appoint or remove internal staff. A client or doer account can never be made staff."
         actions={
           <Button
             variant="primary"
@@ -245,11 +243,11 @@ export default function RolesPage() {
 
       {!isFounder ? (
         <Note tone="warning">
-          Signed in as Admin. You can view all staff and manage Supervisors and Support, while only the Founder sees controls to appoint or revoke QQD and Admin roles.
+          You're signed in as Admin. You can manage Supervisors and Support. Only the founder can appoint or remove QQD and Admin staff.
         </Note>
       ) : (
         <Note tone="sky">
-          Founder note: this console restricts QQD and Admin appointment strictly to the Founder, superseding the permission table where Admin was listed for QQD.
+          Only the founder can appoint or remove QQD and Admin staff. The PRD's permission table also lists Admin for QQD; this follows the founder-only rule.
         </Note>
       )}
 
@@ -286,7 +284,7 @@ export default function RolesPage() {
       <Dialog open={appointOpen} onOpenChange={setAppointOpen}>
         <DialogContent
           title="Appoint staff member"
-          description="Creates or updates an internal staff account. Email and phone must not belong to an existing client or doer."
+          description="Creates a staff account, or changes the role of an existing one. The email and phone can't belong to a client or doer."
           footer={
             <>
               <Button variant="outline" onClick={() => setAppointOpen(false)}>
@@ -372,7 +370,7 @@ export default function RolesPage() {
       <Dialog open={Boolean(revokeTarget)} onOpenChange={(o) => !o && setRevokeTarget(null)}>
         <DialogContent
           title={revokeTarget ? `Revoke ${revokeTarget.fullName}` : "Revoke access"}
-          description="Effect: the account will be suspended and all active sessions revoked immediately. The user record and audit history are never deleted."
+          description="Their account is suspended and they are signed out everywhere straight away. The account and its history are kept."
           footer={
             <>
               <Button variant="outline" onClick={() => setRevokeTarget(null)}>
@@ -416,7 +414,7 @@ export default function RolesPage() {
       <ReauthDialog
         open={reauthOpen}
         onOpenChange={setReauthOpen}
-        actionLabel="Update staff role permissions"
+        actionLabel="change a staff role"
         onVerified={() => {
           const fn = pendingAction;
           setPendingAction(null);

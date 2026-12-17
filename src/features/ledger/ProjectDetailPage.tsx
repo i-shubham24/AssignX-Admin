@@ -3,7 +3,15 @@ import { useQuery } from "@tanstack/react-query";
 import { fetchLedgerProjectDetail } from "@/api/admin";
 import { ErrorState, KeyValue, Money, Note, PageHeader, Panel, StatTile } from "@/components/admin/kit";
 import { CategoryBadge, Code, Pill, StatusPill, UrgencyPill } from "@/components/admin/pills";
+import { humanizeCode } from "@/lib/config";
 import { formatIstDateTime } from "@/lib/datetime";
+import {
+  PAYOUT_KIND_LABEL,
+  PAYOUT_STATUS_LABEL,
+  REFUND_STATUS_LABEL,
+  auditActionLabel,
+  txTypeLabel,
+} from "@/lib/labels";
 
 export default function ProjectDetailPage() {
   const { projectId = "" } = useParams();
@@ -54,7 +62,7 @@ export default function ProjectDetailPage() {
 
       {p.stalled ? (
         <Note tone="warning">
-          Alert: this project is not currently seated in any operational queue and is flagged as stalled.
+          This project isn't in any work queue, so nobody owns it right now. It is marked as stalled.
         </Note>
       ) : null}
 
@@ -186,7 +194,7 @@ export default function ProjectDetailPage() {
 
       {/* Transactions & Invoices */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1.3fr_0.7fr]">
-        <Panel title="Transactions" sub="Every money movement in INR minor units" flush>
+        <Panel title="Transactions" sub="Every money movement on this project" flush>
           {d.transactions.length === 0 ? (
             <p className="p-5 text-sm text-pos-ink/55">No financial transactions yet.</p>
           ) : (
@@ -206,7 +214,7 @@ export default function ProjectDetailPage() {
                       <td className="whitespace-nowrap px-3 py-2.5 text-pos-ink/65">{formatIstDateTime(tx.createdAt)}</td>
                       <td className="px-3 py-2.5">
                         <Pill tone={tx.direction === "IN" ? "success" : tx.direction === "OUT" ? "warning" : "neutral"} dot={false}>
-                          {tx.type}
+                          {txTypeLabel(tx.type)}
                         </Pill>
                       </td>
                       <td className="px-3 py-2.5 text-pos-ink/80">{tx.memo}</td>
@@ -225,7 +233,7 @@ export default function ProjectDetailPage() {
               <div key={inv.id} className="rounded-[10px] border border-pos-line p-3">
                 <div className="flex items-center justify-between">
                   <Code className="font-semibold text-pos-ink">{inv.number}</Code>
-                  <Pill tone={inv.type === "CREDIT_NOTE" ? "warning" : "info"} dot={false}>{inv.type}</Pill>
+                  <Pill tone={inv.type === "CREDIT_NOTE" ? "warning" : "info"} dot={false}>{humanizeCode(inv.type)}</Pill>
                 </div>
                 <div className="mt-1 flex justify-between text-pos-ink/65">
                   <span>FY {inv.financialYear}</span>
@@ -240,12 +248,107 @@ export default function ProjectDetailPage() {
                 <p className="font-semibold text-pos-ink">90-day chargeback reserve</p>
                 <div className="mt-1 flex items-center justify-between">
                   <Money amount={d.reserve.amountInr} />
-                  <Pill tone={d.reserve.status === "RELEASED" ? "success" : "info"} dot={false}>{d.reserve.status}</Pill>
+                  <Pill tone={d.reserve.status === "RELEASED" ? "success" : "info"} dot={false}>{humanizeCode(d.reserve.status)}</Pill>
                 </div>
                 <p className="mt-1 text-[11px] text-pos-ink/55">Release scheduled: {formatIstDateTime(d.reserve.releaseAt)}</p>
               </div>
             ) : null}
           </div>
+        </Panel>
+      </div>
+
+      {/* Payouts and refunds: status, UTR, who executed, who recommended and decided. */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+        <Panel title="Payouts" sub={`${d.payouts.length} on this project`} flush>
+          {d.payouts.length === 0 ? (
+            <p className="p-5 text-sm text-pos-ink/55">No payouts yet.</p>
+          ) : (
+            <div className="overflow-x-auto px-4 pb-4 pt-2">
+              <table className="pos-table w-full border-separate border-spacing-0 text-xs">
+                <thead>
+                  <tr>
+                    <th className="px-3 py-2 text-left">Recipient</th>
+                    <th className="px-3 py-2 text-left">Status</th>
+                    <th className="px-3 py-2 text-right">Gross</th>
+                    <th className="px-3 py-2 text-right">TDS</th>
+                    <th className="px-3 py-2 text-right">Net</th>
+                    <th className="px-3 py-2 text-left">UTR</th>
+                    <th className="px-3 py-2 text-left">Sent by</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-pos-line">
+                  {d.payouts.map((po) => (
+                    <tr key={po.id}>
+                      <td className="px-3 py-2.5">
+                        <p className="font-medium text-pos-ink">{po.recipientName}</p>
+                        <p className="text-pos-ink/55">
+                          {PAYOUT_KIND_LABEL[po.kind] ?? humanizeCode(po.kind)}
+                          {po.recipientCode ? ` | ${po.recipientCode}` : ""}
+                        </p>
+                      </td>
+                      <td className="px-3 py-2.5">
+                        <Pill tone={po.status === "processed" ? "success" : po.status === "failed" ? "danger" : "warning"} dot={false}>
+                          {PAYOUT_STATUS_LABEL[po.status] ?? humanizeCode(po.status)}
+                        </Pill>
+                        {po.processedAt ? <p className="mt-1 text-pos-ink/55">{formatIstDateTime(po.processedAt)}</p> : null}
+                      </td>
+                      <td className="px-3 py-2.5 text-right"><Money amount={po.grossPaise} /></td>
+                      <td className="px-3 py-2.5 text-right"><Money amount={po.tdsPaise} /></td>
+                      <td className="px-3 py-2.5 text-right"><Money amount={po.netPaise} /></td>
+                      <td className="px-3 py-2.5">{po.utr ? <Code>{po.utr}</Code> : <span className="text-pos-ink/45">None yet</span>}</td>
+                      <td className="px-3 py-2.5 text-pos-ink/75">{po.executedByName ?? "Not sent"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Panel>
+
+        <Panel title="Refunds" sub={`${d.refunds.length} on this project`} flush>
+          {d.refunds.length === 0 ? (
+            <p className="p-5 text-sm text-pos-ink/55">No refunds.</p>
+          ) : (
+            <div className="overflow-x-auto px-4 pb-4 pt-2">
+              <table className="pos-table w-full border-separate border-spacing-0 text-xs">
+                <thead>
+                  <tr>
+                    <th className="px-3 py-2 text-left">Refund</th>
+                    <th className="px-3 py-2 text-left">Status</th>
+                    <th className="px-3 py-2 text-right">Amount</th>
+                    <th className="px-3 py-2 text-left">Recommended by</th>
+                    <th className="px-3 py-2 text-left">Decided by</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-pos-line">
+                  {d.refunds.map((r) => (
+                    <tr key={r.id}>
+                      <td className="px-3 py-2.5">
+                        <p className="font-medium text-pos-ink">{r.kind === "FULL" ? "Full refund" : "Part refund"}</p>
+                        <p className="text-pos-ink/55">{r.reason}</p>
+                      </td>
+                      <td className="px-3 py-2.5">
+                        <Pill tone={r.status === "processed" ? "success" : r.status === "failed" || r.status === "rejected" ? "danger" : "warning"} dot={false}>
+                          {REFUND_STATUS_LABEL[r.status] ?? humanizeCode(r.status)}
+                        </Pill>
+                        {r.processedAt ? <p className="mt-1 text-pos-ink/55">{formatIstDateTime(r.processedAt)}</p> : null}
+                      </td>
+                      <td className="px-3 py-2.5 text-right">
+                        <Money amount={r.inrEquivalentPaise} />
+                        {r.gatewayFeeRetainedInr > 0 ? (
+                          <p className="text-pos-ink/55">
+                            Fee kept <Money amount={r.gatewayFeeRetainedInr} />
+                          </p>
+                        ) : null}
+                      </td>
+                      <td className="px-3 py-2.5 text-pos-ink/75">{r.recommendedByName}</td>
+                      <td className="px-3 py-2.5 text-pos-ink/75">{r.decidedByName ?? "Waiting"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </Panel>
       </div>
 
@@ -310,7 +413,8 @@ export default function ProjectDetailPage() {
               ) : (
                 d.audit.map((a) => (
                   <p key={a.id} className="mt-1 text-pos-ink/75">
-                    <Code>{a.action}</Code> by {a.actor.name} on {formatIstDateTime(a.at)}
+                    <strong className="font-medium text-pos-ink">{auditActionLabel(a.action)}</strong> by {a.actor.name} on{" "}
+                    {formatIstDateTime(a.at)}
                   </p>
                 ))
               )}

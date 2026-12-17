@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { MotionConfig } from "framer-motion";
 import { BrowserRouter } from "react-router-dom";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "sonner";
@@ -19,6 +20,8 @@ export default function App() {
 
   return (
     <RootErrorBoundary>
+      {/* Every framer animation follows the operator's reduced-motion setting. */}
+      <MotionConfig reducedMotion="user">
       <DemoBanner />
       <QueryClientProvider client={queryClient}>
         <TooltipProvider>
@@ -32,6 +35,7 @@ export default function App() {
           <Toaster position="bottom-right" richColors closeButton />
         </TooltipProvider>
       </QueryClientProvider>
+      </MotionConfig>
     </RootErrorBoundary>
   );
 }
