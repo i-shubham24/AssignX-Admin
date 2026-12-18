@@ -1,13 +1,13 @@
 import { Link } from "react-router-dom";
 import { motion, useReducedMotion } from "framer-motion";
-import { AlertTriangle, ArrowLeft, ArrowUpRight, Clock, Monitor, PlugZap, RotateCw } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ArrowUpRight, Clock, PlugZap, RotateCw } from "lucide-react";
+import { TilePixels, type TileTone } from "./primitives";
 import { cn } from "@/lib/cn";
 import { formatMoney, type Currency } from "@/lib/money";
 import { readDeadline, readSla, type SlaReading } from "@/lib/sla";
 import { useNow } from "@/lib/use-now";
 import { Button } from "@/components/ui/button";
 import { isNotConnected, toUserError } from "@/lib/user-error";
-import { StepMark, TilePixels, type TileTone } from "./primitives";
 
 const EASE = [0.16, 1, 0.3, 1] as const;
 
@@ -29,33 +29,28 @@ export function PageHeader({
   const reduce = useReducedMotion();
   return (
     <motion.header
-      className={cn("mb-5 flex flex-wrap items-end justify-between gap-4", className)}
-      initial={reduce ? false : { opacity: 0, y: 6 }}
+      className={cn("mb-5 flex flex-wrap items-end justify-between gap-3 sm:mb-6", className)}
+      initial={reduce ? false : { opacity: 0, y: 4 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.38, ease: EASE }}
+      transition={{ duration: 0.3, ease: EASE }}
     >
       <div className="min-w-0">
         {back ? (
           <Link
             to={back.to}
-            className="group mb-1.5 inline-flex items-center gap-1 text-xs font-semibold text-pos-ink/60 transition-colors hover:text-pos-ink"
+            className="group -ml-1 mb-1 inline-flex min-h-9 items-center gap-1 rounded-md px-1 text-[13px] font-medium text-pos-ink/60 transition-colors hover:text-pos-ink"
           >
-            <ArrowLeft className="h-3.5 w-3.5 transition-transform group-hover:-translate-x-0.5" aria-hidden="true" />
+            <ArrowLeft className="h-4 w-4 transition-transform group-hover:-translate-x-0.5" aria-hidden="true" />
             {back.label}
           </Link>
         ) : null}
-        {kicker ? (
-          <p className="mb-1 flex items-center gap-2 text-[13px] text-pos-ink/55">
-            <StepMark tone="sky" />
-            {kicker}
-          </p>
-        ) : null}
-        <h1 className="flex flex-wrap items-center gap-3 text-[26px] font-semibold leading-tight tracking-[-0.03em] text-pos-ink sm:text-[30px]">
+        {kicker ? <p className="mb-1 text-[13px] text-pos-ink/55">{kicker}</p> : null}
+        <h1 className="flex flex-wrap items-center gap-2.5 text-[22px] font-semibold leading-tight tracking-[-0.02em] text-pos-ink sm:text-[26px]">
           {title}
         </h1>
-        {sub ? <p className="mt-1 max-w-3xl text-[13.5px] text-pos-ink/60">{sub}</p> : null}
+        {sub ? <p className="mt-1 max-w-2xl text-[14px] text-pos-ink/60">{sub}</p> : null}
       </div>
-      {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
+      {actions ? <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">{actions}</div> : null}
     </motion.header>
   );
 }
@@ -80,15 +75,15 @@ export function Panel({
   return (
     <section className={cn("pos-card min-w-0 overflow-hidden", className)}>
       {title || actions ? (
-        <header className="flex flex-wrap items-start justify-between gap-3 border-b border-pos-line/70 px-5 py-3.5">
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-pos-line/70 px-4 py-3 sm:px-5">
           <div className="min-w-0">
             {title ? <h2 className="text-[15px] font-semibold text-pos-ink">{title}</h2> : null}
-            {sub ? <p className="mt-0.5 text-[12.5px] text-pos-ink/55">{sub}</p> : null}
+            {sub ? <p className="mt-0.5 text-[13px] text-pos-ink/55">{sub}</p> : null}
           </div>
-          {actions ? <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div> : null}
+          {actions ? <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">{actions}</div> : null}
         </header>
       ) : null}
-      <div className={cn(!flush && "p-5", bodyClassName)}>{children}</div>
+      <div className={cn(!flush && "p-4 sm:p-5", bodyClassName)}>{children}</div>
     </section>
   );
 }
@@ -131,12 +126,12 @@ export function StatTile({
   const body = (
     <>
       <TilePixels tone={tone} seed={label} />
-      <span className="relative text-[13px] font-medium">{label}</span>
-      <span className="relative mt-auto pt-4 text-[clamp(24px,2.2vw,34px)] font-semibold leading-none tracking-[-0.035em] tabular">
+      <span className="relative text-[14px] font-medium">{label}</span>
+      <span className="relative mt-auto pt-4 text-[clamp(24px,2.4vw,32px)] font-semibold leading-none tracking-[-0.035em] tabular">
         {loading ? <span className="skeleton inline-block h-8 w-20 align-middle" aria-hidden="true" /> : value}
       </span>
       {foot ? (
-        <span className={cn("relative mt-2 flex items-center gap-1 text-[12px]", STAT_FOOT[tone])}>
+        <span className={cn("relative mt-2 flex items-center gap-1 text-[13px]", STAT_FOOT[tone])}>
           {foot}
           {(to || onClick) ? <ArrowUpRight className="h-3 w-3" aria-hidden="true" /> : null}
         </span>
@@ -145,7 +140,7 @@ export function StatTile({
   );
 
   const cls = cn(
-    "pixel-host relative flex min-h-[156px] min-w-0 flex-col overflow-hidden rounded-[14px] p-4 text-left transition-transform duration-150",
+    "pixel-host relative flex min-h-[128px] min-w-0 flex-col overflow-hidden rounded-[14px] p-4 text-left transition-transform duration-150 sm:min-h-[148px]",
     (to || onClick) && "hover:-translate-y-0.5 cursor-pointer",
     STAT_TONE[tone],
     className,
@@ -185,14 +180,14 @@ export function EmptyState({
     <div className={cn("flex flex-col items-center justify-center px-6 py-12 text-center", className)}>
       {icon ? (
         <span
-          className="mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-pos-tint text-pos-accent [&>svg]:h-5 [&>svg]:w-5"
+          className="mb-3 flex h-10 w-10 items-center justify-center rounded-full bg-pos-muted text-pos-ink/50 [&>svg]:h-5 [&>svg]:w-5"
           aria-hidden="true"
         >
           {icon}
         </span>
       ) : null}
       <p className="text-[15px] font-semibold text-pos-ink">{title}</p>
-      {body ? <div className="mt-1 max-w-sm text-[13px] leading-relaxed text-pos-ink/60">{body}</div> : null}
+      {body ? <div className="mt-1 max-w-sm text-[14px] leading-relaxed text-pos-ink/60">{body}</div> : null}
       {action ? <div className="mt-4 flex flex-wrap justify-center gap-2">{action}</div> : null}
     </div>
   );
@@ -215,7 +210,7 @@ export function ErrorState({
         </span>
         <p className="text-[15px] font-semibold text-pos-ink">Not connected yet</p>
         <p className="mt-1 max-w-sm text-[13px] text-pos-ink/60">
-          This backend endpoint is not available yet. Once deployed, data will appear here automatically.
+          This part is not live yet. Data will show here once it is.
         </p>
       </div>
     );
@@ -240,7 +235,7 @@ export function SkeletonRows({ rows = 6, className }: { rows?: number; className
   return (
     <div className={cn("divide-y divide-pos-line/60", className)} aria-busy="true" aria-label="Loading">
       {Array.from({ length: rows }).map((_, i) => (
-        <div key={i} className="flex items-center gap-4 px-5 py-3.5">
+        <div key={i} className="flex items-center gap-4 px-4 py-3.5 sm:px-5">
           <span className="skeleton h-4 w-24" />
           <span className="skeleton h-4 flex-1" style={{ maxWidth: `${65 - (i % 3) * 12}%` }} />
           <span className="skeleton h-5 w-20 rounded-full" />
@@ -290,11 +285,14 @@ export function SlaClock({
   const now = useNow();
   const reading =
     deadline !== undefined ? readDeadline(deadline, warnWithin ?? 0, now) : readSla(since, target ?? 0, escalate ?? Infinity, now);
-  if (!reading) return <span className="text-xs text-pos-ink/50">No deadline</span>;
+  if (!reading) return <span className="text-[13px] text-pos-ink/50">No deadline</span>;
+  if (reading.state === "ok") {
+    return <span className={cn("whitespace-nowrap text-[13px] tabular text-pos-ink/70", className)}>{reading.label}</span>;
+  }
   return (
     <span
       className={cn(
-        "inline-flex h-[22px] items-center gap-1 whitespace-nowrap rounded-full px-2 text-[11.5px] font-semibold tabular",
+        "inline-flex h-6 items-center gap-1 whitespace-nowrap rounded-full px-2 text-[13px] font-semibold tabular",
         SLA_STYLE[reading.state],
         className,
       )}
@@ -330,8 +328,8 @@ export function KeyValue({
     >
       {items.map((item, i) => (
         <div key={i} className="min-w-0">
-          <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-pos-ink/55">{item.k}</dt>
-          <dd className="mt-0.5 text-[13.5px] text-pos-ink">{item.v}</dd>
+          <dt className="text-[13px] text-pos-ink/55">{item.k}</dt>
+          <dd className="mt-0.5 break-words text-[14px] text-pos-ink">{item.v}</dd>
         </div>
       ))}
     </dl>
@@ -342,13 +340,13 @@ export function Segmented<T extends string>({
   value,
   onChange,
   options,
-  tone = "ink",
   className,
   "aria-label": ariaLabel,
 }: {
   value: T;
   onChange: (v: T) => void;
   options: { value: T; label: React.ReactNode; count?: number }[];
+  /** Kept for call-site compatibility; the control is always neutral. */
   tone?: "ink" | "sky";
   className?: string;
   "aria-label": string;
@@ -358,7 +356,7 @@ export function Segmented<T extends string>({
       role="group"
       aria-label={ariaLabel}
       className={cn(
-        "inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-full bg-pos-muted p-1 [scrollbar-width:none]",
+        "inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-[10px] bg-pos-muted p-1 [scrollbar-width:none]",
         className,
       )}
     >
@@ -371,25 +369,14 @@ export function Segmented<T extends string>({
             aria-pressed={active}
             onClick={() => onChange(o.value)}
             className={cn(
-              "relative inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-[12.5px] font-medium transition-colors",
+              "relative inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[8px] px-3 text-[13px] font-medium transition-colors",
               active
-                ? tone === "sky"
-                  ? "bg-sky text-white dark:text-[#141416]"
-                  : "bg-pos-ink text-pos-surface"
-                : "text-pos-ink/60 hover:bg-pos-surface/65 hover:text-pos-ink",
+                ? "bg-pos-surface text-pos-ink shadow-[0_1px_2px_rgb(0_0_0/0.08)]"
+                : "text-pos-ink/60 hover:text-pos-ink",
             )}
           >
             <span>{o.label}</span>
-            {o.count !== undefined ? (
-              <span
-                className={cn(
-                  "rounded-full px-1.5 text-[11px] tabular",
-                  active ? "bg-white/20 text-current" : "bg-pos-surface text-pos-ink/70",
-                )}
-              >
-                {o.count}
-              </span>
-            ) : null}
+            {o.count !== undefined ? <span className="tabular text-pos-ink/50">{o.count}</span> : null}
           </button>
         );
       })}
@@ -410,7 +397,7 @@ export function Avatar({ name, className }: { name: string; className?: string }
   return (
     <span
       className={cn(
-        "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#141416] text-[12px] font-semibold text-white",
+        "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-pos-muted text-[13px] font-semibold text-pos-ink/75",
         className,
       )}
       aria-hidden="true"
@@ -430,16 +417,12 @@ export function Note({
   className?: string;
 }) {
   const cls =
-    tone === "ink"
-      ? "bg-pos-ink text-pos-surface"
-      : tone === "sky"
-        ? "bg-sky/12 text-pos-ink ring-1 ring-sky/25"
-        : tone === "mint"
-          ? "bg-mint/20 text-pos-ink ring-1 ring-mint/35"
-          : tone === "warning"
-            ? "bg-warning-bg text-warning-ink"
-            : "bg-pos-muted text-pos-ink/75";
-  return <p className={cn("rounded-[10px] px-3.5 py-2.5 text-[12.5px] leading-relaxed", cls, className)}>{children}</p>;
+    tone === "warning"
+      ? "bg-warning-bg text-warning-ink"
+      : tone === "ink"
+        ? "bg-pos-muted text-pos-ink"
+        : "bg-pos-muted/70 text-pos-ink/75";
+  return <p className={cn("rounded-[10px] px-3.5 py-2.5 text-[13px] leading-relaxed", cls, className)}>{children}</p>;
 }
 
 export function ProgressBar({
@@ -467,15 +450,6 @@ export function ProgressBar({
         )}
         style={{ width: `${v}%` }}
       />
-    </div>
-  );
-}
-
-export function DesktopViewportBanner() {
-  return (
-    <div className="flex items-center gap-3 border-b border-warning-dot/30 bg-warning-bg px-4 py-2 text-xs font-medium text-warning-ink min-[1280px]:hidden">
-      <Monitor className="h-4 w-4 shrink-0" aria-hidden="true" />
-      <span>AdminX is built for screens at least 1280 pixels wide. Some tables may be cramped here.</span>
     </div>
   );
 }

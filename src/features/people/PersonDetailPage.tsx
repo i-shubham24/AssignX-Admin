@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Eye, EyeOff, Lock } from "lucide-react";
 import { toast } from "sonner";
 import { fetchPersonDetail, unmaskPersonPii } from "@/api/admin";
-import { ErrorState, KeyValue, Money, Note, PageHeader, Panel, StatTile } from "@/components/admin/kit";
+import { ErrorState, KeyValue, Money, PageHeader, Panel, StatTile } from "@/components/admin/kit";
 import { Code, Pill, RolePill, StatusPill } from "@/components/admin/pills";
 import { Button } from "@/components/ui/button";
 import { Field, Textarea } from "@/components/ui/field";
@@ -91,18 +91,18 @@ export default function PersonDetailPage() {
   return (
     <div className="space-y-5">
       <PageHeader
-        back={{ to: "/people", label: "Back to people" }}
+        back={{ to: "/people", label: "People" }}
         kicker={
-          <span className="inline-flex items-center gap-2">
+          <span className="inline-flex flex-wrap items-center gap-2">
             <RolePill role={u.role} />
-            <Pill tone={u.status === "active" ? "success" : u.status === "suspended" ? "warning" : "danger"}>
-              {u.status}
-            </Pill>
             {u.doerProfile ? <Code>{u.doerProfile.doerCode}</Code> : null}
+            {u.status !== "active" ? (
+              <Pill tone={u.status === "suspended" ? "warning" : "danger"}>{u.status === "suspended" ? "Suspended" : "Removed"}</Pill>
+            ) : null}
           </span>
         }
         title={u.fullName}
-        sub={`${u.email} | ${u.phoneE164}`}
+        sub={<span className="break-all">{u.email}, {u.phoneE164}</span>}
         actions={
           u.doerProfile ? (
             revealedPii ? (
@@ -124,15 +124,15 @@ export default function PersonDetailPage() {
         }
       />
 
-      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-3.5 xl:grid-cols-4">
         <StatTile label="Projects" tone="ink" value={String(u.projectsCount)} foot={`Joined ${formatIstDate(u.createdAt)}`} />
-        <StatTile label="Money total" tone="sky" value={<Money amount={u.totalMoneyInr} />} foot="Cumulative INR" />
-        <StatTile label="Flags" tone="plain" value={String(u.flagsCount)} foot="Project escalations" />
-        <StatTile label="Tickets" tone="plain" value={String(u.ticketsCount)} foot="Support tickets" />
+        <StatTile label="Money total" tone="sky" value={<Money amount={u.totalMoneyInr} />} foot="All time" />
+        <StatTile label="Flags" tone="plain" value={String(u.flagsCount)}  />
+        <StatTile label="Tickets" tone="plain" value={String(u.ticketsCount)}  />
       </div>
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-        <Panel title="Profile details">
+        <Panel title="Profile">
           <KeyValue
             cols={2}
             items={[
@@ -163,13 +163,13 @@ export default function PersonDetailPage() {
           />
         </Panel>
 
-        <Panel title="Protected PII and payout record" sub="Hidden by default. Showing them is recorded in the audit log.">
+        <Panel title="PAN and bank details" sub="Hidden by default. Each view is logged.">
           {!u.doerProfile ? (
-            <p className="text-sm text-pos-ink/60">No encrypted PAN or bank payout details on this role.</p>
+            <p className="text-[14px] text-pos-ink/60">Not held for this account.</p>
           ) : revealedPii ? (
-            <div className="space-y-3 rounded-[12px] border border-warning-dot/40 bg-warning-bg/50 p-4 text-sm">
-              <div className="flex items-center gap-2 text-xs font-semibold text-warning-ink">
-                <Lock className="h-3.5 w-3.5" /> Unmasked for this session view (audit event recorded)
+            <div className="space-y-3 rounded-[12px] border border-warning-dot/40 bg-warning-bg/50 p-4 text-[14px]">
+              <div className="flex items-center gap-2 text-[13px] font-semibold text-warning-ink">
+                <Lock className="h-3.5 w-3.5" /> Visible now. This view was logged.
               </div>
               <KeyValue
                 cols={2}
@@ -183,9 +183,6 @@ export default function PersonDetailPage() {
             </div>
           ) : (
             <div className="space-y-3">
-              <Note tone="muted">
-                PAN and bank details are hidden by default. Use <strong>Show PAN and bank details</strong> to see them. Each view is recorded.
-              </Note>
               <KeyValue
                 cols={2}
                 items={[
@@ -199,13 +196,13 @@ export default function PersonDetailPage() {
       </div>
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-        <Panel title="Recent projects" sub={`${d.projects.length} shown`}>
+        <Panel title="Recent projects">
           {d.projects.length === 0 ? (
-            <p className="text-sm text-pos-ink/55">No linked projects.</p>
+            <p className="text-[14px] text-pos-ink/55">No projects yet.</p>
           ) : (
-            <ul className="divide-y divide-pos-line/70 text-xs">
+            <ul className="divide-y divide-pos-line/70 text-[14px]">
               {d.projects.map((p) => (
-                <li key={p.id} className="flex items-center justify-between gap-3 py-2.5">
+                <li key={p.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 py-2.5">
                   <div className="min-w-0">
                     <Link to={`/ledger/${p.id}`} className="font-semibold text-pos-accent hover:underline">
                       {p.code}
@@ -222,10 +219,10 @@ export default function PersonDetailPage() {
           )}
         </Panel>
 
-        <Panel title="Ban history & audit excerpts">
-          <div className="space-y-4 text-xs">
+        <Panel title="Bans and audit">
+          <div className="space-y-4 text-[14px]">
             <div>
-              <p className="font-semibold text-pos-ink">Moderation / Ban history ({d.bans.length})</p>
+              <p className="font-semibold text-pos-ink">Bans ({d.bans.length})</p>
               {d.bans.length === 0 ? (
                 <p className="mt-1 text-pos-ink/55">No moderation history.</p>
               ) : (
@@ -237,7 +234,7 @@ export default function PersonDetailPage() {
               )}
             </div>
             <div>
-              <p className="font-semibold text-pos-ink">Audit trail ({d.auditExcerpts.length})</p>
+              <p className="font-semibold text-pos-ink">Audit ({d.auditExcerpts.length})</p>
               {d.auditExcerpts.length === 0 ? (
                 <p className="mt-1 text-pos-ink/55">No direct audit events.</p>
               ) : (

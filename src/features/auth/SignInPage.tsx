@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { ArrowRight, Check, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
-import { AdminXMark, StepMark } from "@/components/admin/primitives";
+import { AdminXMark } from "@/components/admin/primitives";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
 import { cn } from "@/lib/cn";
@@ -228,43 +228,35 @@ export default function SignInPage() {
   const stepIndex = steps.findIndex((s) => s.key === step);
 
   return (
-    <div className="pos-root flex min-h-screen items-center justify-center bg-canvas p-6">
-      <div className="pos-card w-full max-w-[520px] overflow-hidden">
-        <section className="flex flex-col justify-between p-8 sm:p-10">
+    <div className="pos-root flex min-h-screen items-center justify-center p-3 sm:p-6">
+      <div className="pos-card w-full max-w-[480px] overflow-hidden">
+        <section className="flex flex-col justify-between p-5 sm:p-10">
           <div className="flex items-center gap-2.5">
             <AdminXMark size={32} />
-            <div>
-              <span className="font-display text-[17px] font-bold tracking-[-0.03em] text-pos-ink">AdminX</span>
-              <span className="ml-2 rounded-full bg-pos-tint px-2 py-0.5 text-[11px] font-semibold text-pos-accent">
-                Founder console
-              </span>
-            </div>
+            <span className="font-display text-[17px] font-bold tracking-[-0.03em] text-pos-ink">AdminX</span>
           </div>
 
-          <div className="mx-auto my-8 w-full max-w-[380px]">
-            <p className="mb-1 flex items-center gap-2 text-[12.5px] text-pos-ink/55">
-              <StepMark tone="sky" /> Restricted access
-            </p>
-            <h1 className="text-[28px] font-semibold leading-tight tracking-[-0.03em] text-pos-ink">
+          <div className="mx-auto my-7 w-full max-w-[380px] sm:my-8">
+            <h1 className="text-[24px] font-semibold leading-tight tracking-[-0.03em] text-pos-ink sm:text-[28px]">
               Sign in to AdminX
             </h1>
-            <p className="mt-1.5 text-[13.5px] text-pos-ink/60">
+            <p className="mt-1.5 text-[14px] text-pos-ink/60">
               {step === "email"
-                ? "Enter your appointed Founder or Admin work email."
+                ? "Use your Founder or Admin work email."
                 : step === "code"
-                  ? `Enter the 6-digit verification code sent to ${email}.`
+                  ? `Enter the 6-digit code sent to ${email}.`
                   : "Enter the 6-digit code from your authenticator app."}
             </p>
 
-            <ol className="mt-6 grid grid-cols-3 gap-1 rounded-full bg-pos-muted p-1 text-[12px] font-medium" aria-label="Sign-in progress">
+            <ol className="mt-6 grid grid-cols-3 gap-1 rounded-[10px] bg-pos-muted p-1 text-[13px] font-medium" aria-label="Sign-in progress">
               {steps.map((s, i) => (
                 <li
                   key={s.key}
                   aria-current={i === stepIndex ? "step" : undefined}
                   className={cn(
-                    "flex items-center justify-center gap-1.5 rounded-full py-1.5 transition-colors",
+                    "flex items-center justify-center gap-1.5 rounded-[8px] py-1.5 transition-colors",
                     i === stepIndex
-                      ? "bg-pos-ink text-pos-surface"
+                      ? "bg-pos-surface text-pos-ink shadow-[0_1px_2px_rgb(0_0_0/0.08)]"
                       : i < stepIndex
                         ? "text-pos-green"
                         : "text-pos-ink/50",
@@ -290,17 +282,17 @@ export default function SignInPage() {
                       aria-describedby={describedBy}
                       aria-invalid={invalid}
                       autoFocus
-                      className="h-11"
+                      className="h-11 sm:h-11"
                     />
                   )}
                 </Field>
-                <Button type="submit" variant="primary" size="lg" className="h-11 w-full" loading={busy}>
+                <Button type="submit" variant="primary" size="lg" className="h-11 w-full sm:h-11" loading={busy}>
                   Continue <ArrowRight />
                 </Button>
 
                 {env.demoMode ? (
-                  <div className="rounded-[12px] bg-pos-muted p-3 text-xs text-pos-ink/70">
-                    <p className="font-semibold text-pos-ink">Demo credentials</p>
+                  <div className="rounded-[12px] bg-pos-muted p-3 text-[13px] text-pos-ink/70">
+                    <p className="font-semibold text-pos-ink">Demo accounts</p>
                     <div className="mt-2 flex flex-wrap gap-2">
                       <button
                         type="button"
@@ -308,7 +300,7 @@ export default function SignInPage() {
                           setEmail("founder@assignexperts.in");
                           setDemoRole("FOUNDER");
                         }}
-                        className="cursor-pointer rounded-full bg-pos-surface px-2.5 py-1 font-medium text-pos-ink ring-1 ring-pos-line transition-colors hover:bg-pos-tint"
+                        className="min-h-10 cursor-pointer rounded-full bg-pos-surface px-3 py-1 font-medium text-pos-ink ring-1 ring-pos-line transition-colors hover:bg-pos-tint"
                       >
                         founder@assignexperts.in
                       </button>
@@ -318,7 +310,7 @@ export default function SignInPage() {
                           setEmail("admin@assignexperts.in");
                           setDemoRole("ADMIN");
                         }}
-                        className="cursor-pointer rounded-full bg-pos-surface px-2.5 py-1 font-medium text-pos-ink ring-1 ring-pos-line transition-colors hover:bg-pos-tint"
+                        className="min-h-10 cursor-pointer rounded-full bg-pos-surface px-3 py-1 font-medium text-pos-ink ring-1 ring-pos-line transition-colors hover:bg-pos-tint"
                       >
                         admin@assignexperts.in
                       </button>
@@ -345,11 +337,11 @@ export default function SignInPage() {
                       onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
                       aria-describedby={describedBy}
                       aria-invalid={invalid}
-                      className="h-11 text-center font-mono text-[18px] tracking-[0.45em]"
+                      className="h-11 text-center sm:h-11 font-mono text-[18px] tracking-[0.45em]"
                     />
                   )}
                 </Field>
-                <Button type="submit" variant="primary" size="lg" className="h-11 w-full" loading={busy}>
+                <Button type="submit" variant="primary" size="lg" className="h-11 w-full sm:h-11" loading={busy}>
                   Verify code <ArrowRight />
                 </Button>
                 <button
@@ -358,7 +350,7 @@ export default function SignInPage() {
                     setStep("email");
                     setError(null);
                   }}
-                  className="w-full cursor-pointer text-center text-xs font-medium text-pos-ink/60 hover:text-pos-ink hover:underline"
+                  className="w-full cursor-pointer text-center text-[13px] font-medium text-pos-ink/60 hover:text-pos-ink hover:underline"
                 >
                   Use a different email
                 </button>
@@ -366,14 +358,14 @@ export default function SignInPage() {
             ) : (
               <form onSubmit={handleMfaSubmit} className="mt-6 space-y-4" noValidate>
                 {env.demoMode ? (
-                  <div className="flex items-center gap-2 rounded-[10px] bg-pos-muted p-1 text-xs">
+                  <div className="flex items-center gap-2 rounded-[10px] bg-pos-muted p-1 text-[13px]">
                     {(["FOUNDER", "ADMIN"] as const).map((r) => (
                       <button
                         key={r}
                         type="button"
                         onClick={() => setDemoRole(r)}
                         className={cn(
-                          "flex-1 cursor-pointer rounded-[8px] py-1.5 font-semibold transition-colors",
+                          "min-h-10 flex-1 cursor-pointer rounded-[8px] py-1.5 font-semibold transition-colors",
                           demoRole === r ? "bg-pos-surface text-pos-ink shadow-soft-sm" : "text-pos-ink/60 hover:text-pos-ink",
                         )}
                       >
@@ -400,20 +392,18 @@ export default function SignInPage() {
                       onChange={(e) => setTotp(e.target.value.replace(/[^A-Za-z0-9]/g, ""))}
                       aria-describedby={describedBy}
                       aria-invalid={invalid}
-                      className="h-11 text-center font-mono text-[18px] tracking-[0.45em]"
+                      className="h-11 text-center sm:h-11 font-mono text-[18px] tracking-[0.45em]"
                     />
                   )}
                 </Field>
-                <Button type="submit" variant="primary" size="lg" className="h-11 w-full" loading={busy}>
+                <Button type="submit" variant="primary" size="lg" className="h-11 w-full sm:h-11" loading={busy}>
                   <ShieldCheck className="h-4 w-4" /> Enter console
                 </Button>
               </form>
             )}
           </div>
 
-          <p className="text-[12px] text-pos-ink/50">
-            No public signup. Staff access is appointed from Roles only.
-          </p>
+          <p className="text-[13px] text-pos-ink/50">Staff access is given from Roles only.</p>
         </section>
 
       </div>

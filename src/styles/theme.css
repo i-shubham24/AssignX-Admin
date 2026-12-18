@@ -1,10 +1,8 @@
 /*
- * AdminX Design Tokens (SynTax Control Tower palette + AssignX engineering tokens).
+ * AdminX design tokens.
  *
- * Distinct cobalt/sky + mint accent so staff immediately distinguish AdminX from
- * the Supervisor Portal (coral) and AssignX client app.
- * Light mode uses crisp white cards on a subtle blue-tinted canvas with soft sky glows;
- * dark mode shifts into obsidian charcoal surfaces under .dark.
+ * One blue accent so staff can tell AdminX apart from the Supervisor Portal (coral).
+ * Neutral surfaces: white cards on a light grey canvas, charcoal under .dark.
  */
 @theme {
   /* Canvas and surfaces */
@@ -74,6 +72,7 @@
   --color-pos-green: rgb(var(--pos-green));
   --color-pos-red: rgb(var(--pos-red));
   --color-pos-grey: rgb(var(--pos-grey));
+  --color-pos-canvas: rgb(var(--pos-canvas));
 
   /* Shadows */
   --shadow-soft-sm: 0 2px 6px rgba(20, 20, 22, 0.04), 0 1px 2px rgba(47, 138, 224, 0.05);
@@ -120,6 +119,7 @@
   --pos-green: 20 164 77;
   --pos-red: 226 59 59;
   --pos-grey: 150 152 160;
+  --pos-canvas: 246 247 249;
 }
 
 .dark {
@@ -135,6 +135,7 @@
   --pos-green: 95 232 138;
   --pos-red: 255 118 118;
   --pos-grey: 125 127 135;
+  --pos-canvas: 20 20 22;
 
   --color-canvas: #141416;
   --color-surface: #1e1e21;

@@ -1,10 +1,10 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { Eye, Lock, ScrollText, Search } from "lucide-react";
+import { Eye, ScrollText, Search } from "lucide-react";
 import { fetchAuditLogs, fetchStaff } from "@/api/admin";
-import { Note, PageHeader, Panel } from "@/components/admin/kit";
-import { Code, Pill, RolePill } from "@/components/admin/pills";
+import { PageHeader, Panel } from "@/components/admin/kit";
+import { Code, RolePill } from "@/components/admin/pills";
 import { QueueTable, type Column } from "@/components/admin/QueueTable";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/field";
@@ -93,16 +93,16 @@ export default function AuditLogPage() {
       key: "at",
       header: "Time (IST)",
       sort: (r) => r.at,
-      cell: (r) => <span className="whitespace-nowrap text-[12.5px] tabular text-pos-ink/75">{formatIstDateTime(r.at)}</span>,
+      cell: (r) => <span className="whitespace-nowrap text-[13px] tabular text-pos-ink/75">{formatIstDateTime(r.at)}</span>,
     },
     {
       key: "actor",
       header: "Actor",
       sort: (r) => r.actor.name,
       cell: (r) => (
-        <div className="flex items-center gap-2">
-          <span className="font-medium text-pos-ink">{r.actor.name}</span>
-          <RolePill role={r.actor.role} />
+        <div className="min-w-0">
+          <p className="font-medium text-pos-ink">{r.actor.name}</p>
+          <RolePill role={r.actor.role} className="font-normal text-pos-ink/55" />
         </div>
       ),
     },
@@ -111,9 +111,13 @@ export default function AuditLogPage() {
       header: "Action",
       sort: (r) => r.action,
       cell: (r) => (
-        <Pill tone={r.action.includes("REMOVED") || r.action.includes("REVOKED") ? "danger" : r.action.includes("PII") ? "warning" : "info"} dot={false}>
+        <span
+          className={
+            r.action.includes("REMOVED") || r.action.includes("REVOKED") ? "font-medium text-danger-ink" : "font-medium text-pos-ink"
+          }
+        >
           {auditActionLabel(r.action)}
-        </Pill>
+        </span>
       ),
     },
     {
@@ -121,7 +125,7 @@ export default function AuditLogPage() {
       header: "Target",
       cell: (r) => (
         <div className="min-w-0">
-          <span className="mr-1.5 text-[11px] font-semibold uppercase tracking-wide text-pos-ink/50">
+          <span className="mr-1.5 text-[13px] font-medium text-pos-ink/50">
             {AUDIT_TARGET_LABEL[r.target.type] ?? r.target.type}
           </span>
           {r.target.type === "project" ? (
@@ -148,21 +152,24 @@ export default function AuditLogPage() {
     },
     {
       key: "diff",
-      header: "Before -> After",
+      hideOnCard: true,
+      header: "Change",
       cell: (r) => <Code className="block max-w-[300px] truncate">{summarizeDiff(r.before, r.after)}</Code>,
     },
     {
       key: "ip",
+      hideOnCard: true,
       header: "IP",
       cell: (r) => <Code>{r.ip}</Code>,
     },
     {
       key: "inspect",
+      hideOnCard: true,
       header: "",
       align: "right",
       cell: (r) => (
         <Button
-          size="xs"
+          size="sm"
           variant="ghost"
           onClick={(e) => {
             e.stopPropagation();
@@ -178,30 +185,11 @@ export default function AuditLogPage() {
   return (
     <div className="space-y-5">
       <PageHeader
-        kicker="Permanent record"
         title="Audit log"
-        sub="Every money movement, role change, ban, moderation decision and setting change. Nobody can edit or delete an entry."
-        actions={
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-pos-ink px-3.5 py-1.5 text-xs font-medium text-pos-surface">
-            <Lock className="h-3.5 w-3.5 text-mint" aria-hidden="true" /> Append-only
-          </span>
-        }
+        sub="Entries can only be added. Nobody, including the founder, can edit or delete one."
       />
 
-      <Note tone="sky">
-        Entries can only be added. No one, including the founder, can change or delete one.
-      </Note>
-
-      <Panel
-        title="Filter events"
-        sub={
-          auditQuery.data
-            ? typeof auditQuery.data.total === "number"
-              ? `${auditQuery.data.total} matching entries`
-              : "Newest first"
-            : "Loading audit history"
-        }
-      >
+      <Panel>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div className="min-w-0">
             <Select
@@ -300,7 +288,7 @@ export default function AuditLogPage() {
           empty={{
             icon: <ScrollText />,
             title: "No audit entries match these filters",
-            body: "Clear one or more filters to inspect the full governance trail.",
+            body: "Try clearing the filters.",
             action: (
               <Button
                 variant="outline"
@@ -323,14 +311,14 @@ export default function AuditLogPage() {
         />
 
         {auditQuery.data && (cursorStack.length > 0 || auditQuery.data.nextCursor) ? (
-          <div className="flex items-center justify-between border-t border-pos-line px-5 py-3 text-xs text-pos-ink/60">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-pos-line px-4 py-3 text-[14px] text-pos-ink/60 sm:px-5">
             <span>
               Showing {auditQuery.data.items.length}
               {typeof auditQuery.data.total === "number" ? ` of ${auditQuery.data.total}` : ""} entries
             </span>
             <div className="flex items-center gap-2">
               <Button
-                size="xs"
+                size="sm"
                 variant="outline"
                 disabled={cursorStack.length === 0}
                 onClick={() => setCursorStack((s) => s.slice(0, -1))}
@@ -338,7 +326,7 @@ export default function AuditLogPage() {
                 Newer
               </Button>
               <Button
-                size="xs"
+                size="sm"
                 variant="outline"
                 disabled={!auditQuery.data.nextCursor}
                 onClick={() => {
@@ -360,41 +348,41 @@ export default function AuditLogPage() {
           description={selected ? `${formatIstDateTime(selected.at)} by ${selected.actor.name} (${selected.actor.role})` : undefined}
         >
           {selected ? (
-            <div className="space-y-4 text-sm">
+            <div className="space-y-4 text-[14px]">
               <div className="grid grid-cols-1 gap-3 rounded-[12px] bg-pos-muted p-3.5 sm:grid-cols-3">
                 <div>
-                  <p className="text-[11px] font-semibold uppercase text-pos-ink/55">Action</p>
+                  <p className="text-[13px] font-medium text-pos-ink/55">Action</p>
                   <p className="mt-0.5 font-semibold text-pos-ink">{auditActionLabel(selected.action)}</p>
                 </div>
                 <div>
-                  <p className="text-[11px] font-semibold uppercase text-pos-ink/55">Target</p>
+                  <p className="text-[13px] font-medium text-pos-ink/55">Target</p>
                   <p className="mt-0.5 font-semibold text-pos-ink">
                     {AUDIT_TARGET_LABEL[selected.target.type] ?? selected.target.type}: {selected.target.label ?? selected.target.id}
                   </p>
                 </div>
                 <div>
-                  <p className="text-[11px] font-semibold uppercase text-pos-ink/55">Source IP</p>
+                  <p className="text-[13px] font-medium text-pos-ink/55">Source IP</p>
                   <Code className="mt-0.5 block">{selected.ip}</Code>
                 </div>
               </div>
 
               {selected.reason ? (
                 <div>
-                  <p className="text-xs font-semibold text-pos-ink/60">Recorded reason</p>
+                  <p className="text-[13px] font-semibold text-pos-ink/60">Reason</p>
                   <p className="mt-1 rounded-[10px] border border-pos-line bg-pos-surface p-3 text-[13px]">{selected.reason}</p>
                 </div>
               ) : null}
 
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                 <div>
-                  <p className="mb-1 text-xs font-semibold text-pos-ink/60">Before</p>
-                  <pre className="max-h-60 overflow-auto rounded-[10px] bg-pos-muted p-3 font-mono text-xs text-pos-ink">
+                  <p className="mb-1 text-[13px] font-semibold text-pos-ink/60">Before</p>
+                  <pre className="max-h-60 overflow-auto rounded-[10px] bg-pos-muted p-3 font-mono text-[13px] text-pos-ink">
                     {selected.before ? JSON.stringify(selected.before, null, 2) : "null"}
                   </pre>
                 </div>
                 <div>
-                  <p className="mb-1 text-xs font-semibold text-pos-ink/60">After</p>
-                  <pre className="max-h-60 overflow-auto rounded-[10px] bg-pos-muted p-3 font-mono text-xs text-pos-ink">
+                  <p className="mb-1 text-[13px] font-semibold text-pos-ink/60">After</p>
+                  <pre className="max-h-60 overflow-auto rounded-[10px] bg-pos-muted p-3 font-mono text-[13px] text-pos-ink">
                     {selected.after ? JSON.stringify(selected.after, null, 2) : "null"}
                   </pre>
                 </div>

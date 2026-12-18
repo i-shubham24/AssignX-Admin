@@ -170,18 +170,17 @@ export default function ExportsPage() {
   return (
     <div className="space-y-5">
       <PageHeader
-        kicker="Accounts and tax filing"
         title="Financial exports"
-        sub="Download CSV or Excel files for any date range. Dates are Indian Standard Time days."
+        sub="CSV or Excel files for any date range, in IST."
       />
 
       {type === "tds" ? (
         <Note tone="warning">
-          This file has full PAN numbers for Form 26Q. It needs your authenticator code, and the download is recorded in the audit log.
+          This file has full PAN numbers. It needs your authenticator code and is logged.
         </Note>
       ) : null}
 
-      <Panel title="Create export" sub="Small ranges download straight away. Large ones are prepared and appear below.">
+      <Panel title="Create export">
         <form
           onSubmit={triggerExport}
           className="grid grid-cols-1 items-end gap-4 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-[1.4fr_0.9fr_1fr_1fr_auto]"
@@ -212,58 +211,52 @@ export default function ExportsPage() {
             type="submit"
             variant="primary"
             loading={exportMutation.isPending}
-            className="sm:col-span-2 lg:col-span-4 xl:col-span-1"
+            className="w-full sm:col-span-2 lg:col-span-4 xl:col-span-1 xl:w-auto"
           >
             <FileSpreadsheet className="h-4 w-4" /> Create export
           </Button>
         </form>
 
         {RECONCILES_TO_PNL.has(type) && pnl ? (
-          <p className="mt-4 text-xs text-pos-ink/65">
+          <p className="mt-4 text-[13px] text-pos-ink/65">
             P&amp;L for the same dates: net revenue <Money amount={pnl.netRevenue} />, doer cost <Money amount={pnl.doerCost} />,
             payment fees <Money amount={pnl.paymentProcessing} />. The file should add up to these.
           </p>
         ) : null}
       </Panel>
 
-      <Panel title="This session" sub={`${exportsList.length} export${exportsList.length === 1 ? "" : "s"}`}>
+      <Panel title="This session">
         {exportsList.length === 0 ? (
-          <p className="py-8 text-center text-sm text-pos-ink/55">Pick an export and a date range above.</p>
+          <p className="py-8 text-center text-[14px] text-pos-ink/55">Nothing exported yet.</p>
         ) : (
           <ul className="space-y-3">
             {exportsList.map((item) => (
               <li
                 key={item.id}
-                className="flex flex-col justify-between gap-4 rounded-[12px] border border-pos-line bg-pos-muted/40 p-4 sm:flex-row sm:items-center"
+                className="flex flex-col justify-between gap-3 rounded-[12px] border border-pos-line p-4 sm:flex-row sm:items-center"
               >
                 <div className="min-w-0 flex-1 space-y-1.5">
                   <div className="flex flex-wrap items-center gap-2">
-                    <Code className="font-semibold text-pos-ink">{item.filename}</Code>
-                    <Pill tone={item.state === "ready" ? "success" : item.state === "failed" ? "danger" : "info"} dot={false}>
-                      {item.state === "ready" ? "Ready" : item.state === "failed" ? "Failed" : "Preparing"}
-                    </Pill>
-                    {item.type === "tds" ? (
-                      <Pill tone="warning" dot={false}>
-                        Contains PAN
-                      </Pill>
-                    ) : null}
+                    <Code className="break-all font-semibold text-pos-ink">{item.filename}</Code>
+                    {item.state === "failed" ? <Pill tone="danger">Failed</Pill> : null}
                   </div>
-                  <p className="text-xs text-pos-ink/65">
+                  <p className="text-[13px] text-pos-ink/65">
                     {item.from} to {item.to}
-                    {item.error ? ` | ${item.error}` : ""}
+                    {item.type === "tds" ? ". Contains PAN" : ""}
+                    {item.error ? `. ${item.error}` : ""}
                   </p>
                 </div>
 
                 {item.state === "ready" ? (
-                  <Button size="sm" variant="mint" onClick={() => download(item)}>
+                  <Button size="sm" variant="primary" onClick={() => download(item)}>
                     <Download className="h-4 w-4" /> Download
                   </Button>
                 ) : item.state === "failed" ? (
-                  <span className="inline-flex items-center gap-1.5 text-xs text-danger-ink">
+                  <span className="inline-flex items-center gap-1.5 text-[13px] text-danger-ink">
                     <AlertTriangle className="h-4 w-4" /> Create it again
                   </span>
                 ) : (
-                  <span className="inline-flex items-center gap-1.5 text-xs text-pos-ink/60">
+                  <span className="inline-flex items-center gap-1.5 text-[13px] text-pos-ink/60">
                     <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" /> Preparing
                   </span>
                 )}

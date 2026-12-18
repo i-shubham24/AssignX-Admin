@@ -26,12 +26,11 @@
   }
 
   ::selection {
-    background: var(--color-mint);
-    color: #141416;
+    background: rgb(var(--pos-accent) / 0.25);
   }
 
   *:focus-visible {
-    outline: 2px solid var(--color-sky);
+    outline: 2px solid rgb(var(--pos-accent));
     outline-offset: 2px;
   }
 
@@ -40,11 +39,11 @@
     height: 8px;
   }
   ::-webkit-scrollbar-thumb {
-    background: rgb(var(--pos-accent) / 0.28);
+    background: rgb(var(--pos-ink) / 0.18);
     border-radius: 9999px;
   }
   ::-webkit-scrollbar-thumb:hover {
-    background: rgb(var(--pos-accent) / 0.45);
+    background: rgb(var(--pos-ink) / 0.3);
   }
 
   [hidden] {
@@ -76,53 +75,33 @@
 
 @layer components {
   .pos-root {
-    background: rgb(var(--pos-surface));
+    background: rgb(var(--pos-canvas));
     color: rgb(var(--pos-ink));
   }
 
   .pos-header {
-    background: linear-gradient(90deg, #edf3fd 0%, #f3f8fb 55%, #eaf8f0 100%);
+    background: rgb(var(--pos-surface) / 0.92);
     border-color: rgb(var(--pos-line));
-  }
-
-  .dark .pos-header {
-    background: linear-gradient(90deg, #1d2430 0%, #1e1f24 55%, #1b2621 100%);
+    backdrop-filter: saturate(1.2) blur(8px);
   }
 
   .pos-card {
     background: rgb(var(--pos-surface));
-    border-radius: 14px;
-    box-shadow:
-      0 0 0 1px rgb(var(--pos-accent) / 0.1),
-      0 10px 30px -14px rgb(var(--pos-accent) / 0.24);
+    border-radius: 12px;
+    box-shadow: 0 0 0 1px rgb(var(--pos-line));
   }
 
   .dark .pos-card {
-    box-shadow:
-      0 0 0 1px rgb(255 255 255 / 0.07),
-      0 14px 34px -18px rgb(0 0 0 / 0.8);
+    box-shadow: 0 0 0 1px rgb(255 255 255 / 0.07);
   }
 
-  /* SynTax POS dark rounded table header bar */
+  /* Quiet table header: light band, medium weight, no caps. */
   .pos-table thead th {
-    background: rgb(var(--pos-head));
-    color: #ffffff;
+    background: rgb(var(--pos-muted));
+    color: rgb(var(--pos-ink) / 0.7);
     font-weight: 500;
-  }
-  .pos-table thead th:first-child {
-    border-top-left-radius: 6px;
-    border-bottom-left-radius: 6px;
-  }
-  .pos-table thead th:last-child {
-    border-top-right-radius: 6px;
-    border-bottom-right-radius: 6px;
-  }
-
-  .pixel-field {
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    overflow: hidden;
+    font-size: 12px;
+    border-bottom: 1px solid rgb(var(--pos-line));
   }
 
   .skeleton {

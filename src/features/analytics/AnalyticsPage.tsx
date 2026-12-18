@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { ExternalLink } from "lucide-react";
 import { fetchAnalytics } from "@/api/admin";
-import { ErrorState, Note, PageHeader, Panel, Segmented } from "@/components/admin/kit";
+import { ErrorState, PageHeader, Panel, Segmented } from "@/components/admin/kit";
 import { QueueTable, type Column } from "@/components/admin/QueueTable";
 import { DAY, toIstIsoDate } from "@/lib/datetime";
 import { safeExternalHref } from "@/lib/safe-url";
@@ -31,10 +31,10 @@ export default function AnalyticsPage() {
   const funnelColumns: Column<FunnelStep>[] = [
     { key: "step", header: "Stage", cell: (r) => <span className="font-semibold text-pos-ink">{r.step}</span> },
     { key: "count", header: "Count", align: "right", cell: (r) => <span className="tabular font-semibold">{r.count}</span> },
-    { key: "drop", header: "Step drop-off", align: "right", cell: (r) => <span className="tabular text-pos-ink/75">{r.dropOffPct}%</span> },
+    { key: "drop", header: "Drop-off", align: "right", cell: (r) => <span className="tabular text-pos-ink/75">{r.dropOffPct}%</span> },
     {
       key: "median",
-      header: "Median time to next",
+      header: "Time to next",
       align: "right",
       cell: (r) => (
         <span className="tabular text-pos-ink/75">
@@ -63,9 +63,7 @@ export default function AnalyticsPage() {
   return (
     <div className="space-y-5">
       <PageHeader
-        kicker="Growth"
         title="Analytics"
-        sub="Funnel, sign-up sources and repeat use. AssignX and Dolancer are always shown apart."
         actions={
           <div className="flex flex-wrap items-center gap-2">
           <Segmented
@@ -84,20 +82,16 @@ export default function AnalyticsPage() {
             value={brand}
             onChange={setBrand}
             options={[
-              { value: "assignx", label: "AssignX (Clients)" },
-              { value: "dolancer", label: "Dolancer (Doers)" },
+              { value: "assignx", label: "AssignX" },
+              { value: "dolancer", label: "Dolancer" },
             ]}
           />
           </div>
         }
       />
 
-      <Note tone="sky">
-        Counts only. Project titles, briefs, messages and file names are never used here, and the two brands never share user IDs. Dates are in IST.
-      </Note>
-
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1.15fr_0.85fr]">
-        <Panel title={`${brand === "assignx" ? "AssignX" : "Dolancer"} funnel`} sub="How many reach each step, how many drop off, and the typical wait to the next step" flush>
+        <Panel title={`${brand === "assignx" ? "AssignX" : "Dolancer"} funnel`} flush>
           <QueueTable
             rows={data?.funnel}
             columns={funnelColumns}
@@ -108,13 +102,13 @@ export default function AnalyticsPage() {
           />
         </Panel>
 
-        <Panel title="Funnel chart" sub="People at each step">
+        <Panel title="People at each step">
           <div className="h-72 w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={data?.funnel ?? []} layout="vertical" margin={{ left: 24, right: 20 }}>
+              <BarChart data={data?.funnel ?? []} layout="vertical" margin={{ left: 0, right: 12 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(120,130,145,0.22)" />
-                <XAxis type="number" tick={{ fontSize: 11, fill: "rgb(var(--pos-ink) / 0.65)" }} />
-                <YAxis type="category" dataKey="step" width={130} tick={{ fontSize: 11, fill: "rgb(var(--pos-ink) / 0.72)" }} />
+                <XAxis type="number" tick={{ fontSize: 12, fill: "rgb(var(--pos-ink) / 0.65)" }} />
+                <YAxis type="category" dataKey="step" width={120} tick={{ fontSize: 12, fill: "rgb(var(--pos-ink) / 0.72)" }} />
                 <Tooltip
                   contentStyle={{
                     backgroundColor: "rgb(var(--pos-surface))",
@@ -132,11 +126,10 @@ export default function AnalyticsPage() {
 
       <Panel
         title={brand === "assignx" ? "New clients by month" : "New doers by month"}
-        sub={brand === "assignx" ? "Paid at least once, and came back for a second paid task" : "Finished a first task, and came back for another"}
         flush
       >
         {data && data.cohorts === null ? (
-          <p className="px-5 py-4 text-sm text-pos-ink/70">Monthly repeat numbers aren't available from the server yet.</p>
+          <p className="px-5 py-4 text-[14px] text-pos-ink/70">Not available yet.</p>
         ) : (
           <QueueTable
             rows={data?.cohorts ?? undefined}
@@ -150,7 +143,7 @@ export default function AnalyticsPage() {
       </Panel>
 
       {brand === "assignx" ? (
-        <Panel title="Where clients came from" sub="Clients who sent a task in this range, by sign-up source" flush>
+        <Panel title="Where clients came from" flush>
           <QueueTable
             rows={data?.bySource}
             columns={sourceColumns}
@@ -163,22 +156,22 @@ export default function AnalyticsPage() {
       ) : null}
 
       {(data?.externalDashboards ?? []).length > 0 ? (
-      <Panel title="Other analytics" sub="Opens in a new tab. Session recordings are never shown inside AdminX.">
+      <Panel title="Other analytics" sub="Opens in a new tab.">
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {(data?.externalDashboards ?? []).map((ext) => {
             const safeUrl = safeExternalHref(ext.url);
             return (
-              <div key={ext.label} className="flex items-center justify-between gap-4 rounded-[12px] border border-pos-line bg-pos-muted/40 p-4">
+              <div key={ext.label} className="flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-pos-line p-4">
                 <div>
                   <p className="font-semibold text-pos-ink">{ext.label}</p>
-                  <p className="mt-0.5 text-xs text-pos-ink/60">{ext.description}</p>
+                  <p className="mt-0.5 text-[13px] text-pos-ink/60">{ext.description}</p>
                 </div>
                 {safeUrl ? (
                   <a
                     href={safeUrl}
                     target="_blank"
                     rel="noreferrer noopener"
-                    className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-pos-ink px-3.5 py-2 text-xs font-medium text-pos-surface"
+                    className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full bg-pos-ink px-4 text-[14px] font-medium text-pos-surface"
                   >
                     Open <ExternalLink className="h-3.5 w-3.5" />
                   </a>

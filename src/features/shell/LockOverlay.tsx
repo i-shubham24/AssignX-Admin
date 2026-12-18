@@ -46,17 +46,17 @@ export function LockOverlay() {
             <Lock className="h-5 w-5" aria-hidden="true" />
           </span>
           <div>
-            <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-pos-ink/55">Session locked</p>
+            <p className="text-[13px] font-medium text-pos-ink/55">Session locked</p>
             <h2 className="text-[18px] font-semibold text-pos-ink">{operator.fullName}</h2>
           </div>
         </div>
         <p className="mt-3 text-[13px] text-pos-ink/65">
-          AdminX locks automatically after 15 minutes of inactivity. Enter your authenticator code to resume.
+          Locked after 15 minutes idle. Enter your authenticator code to continue.
         </p>
         <form onSubmit={submit} className="mt-5 space-y-4">
           <Field
             label="Authenticator code"
-            hint={env.demoMode ? "Demo mode: enter any 6 digits." : "6-digit TOTP code"}
+            hint={env.demoMode ? "Demo mode: enter any 6 digits." : "6-digit code"}
             error={error}
             required
           >
@@ -72,7 +72,7 @@ export function LockOverlay() {
                 onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
                 aria-describedby={describedBy}
                 aria-invalid={invalid}
-                className="h-11 text-center font-mono text-[18px] tracking-[0.45em]"
+                className="h-11 text-center font-mono text-[18px] tracking-[0.45em] sm:h-11 sm:text-[18px]"
               />
             )}
           </Field>

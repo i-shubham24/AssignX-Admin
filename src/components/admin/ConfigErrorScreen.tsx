@@ -18,7 +18,7 @@ export function ConfigErrorScreen() {
             {isPrivileged ? <ShieldAlert className="h-5 w-5" aria-hidden="true" /> : <AlertTriangle className="h-5 w-5" aria-hidden="true" />}
           </div>
           <div className="min-w-0 flex-1">
-            <p className="text-[11px] font-bold uppercase tracking-[0.08em] text-pos-ink/55">AssignX AdminX</p>
+            <p className="text-[13px] font-medium text-pos-ink/55">AssignX AdminX</p>
             <h1 className="mt-1 text-xl font-semibold tracking-[-0.025em]">
               {isPrivileged ? "Blocked unsafe client configuration" : "Backend configuration required"}
             </h1>
@@ -54,7 +54,7 @@ export class RootErrorBoundary extends Component<{ children: ReactNode }, Bounda
     return (
       <main role="alert" className="flex min-h-screen items-center justify-center bg-canvas px-4 text-ink">
         <div className="pos-card w-full max-w-md p-6">
-          <p className="text-xs font-semibold uppercase tracking-wider text-danger-ink">Session interrupted</p>
+          <p className="text-[13px] font-medium text-danger-ink">Session interrupted</p>
           <h1 className="mt-2 text-xl font-semibold tracking-tight">Something went wrong</h1>
           <p className="mt-2 text-sm text-pos-ink/70">
             AdminX encountered an unexpected error. Reload the page to restore your session safely.

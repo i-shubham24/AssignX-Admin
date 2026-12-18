@@ -143,17 +143,18 @@ export default function RolesPage() {
   const columns: Column<DirectoryUser>[] = [
     {
       key: "name",
-      header: "Staff member",
+      header: "Name",
       sort: (r) => r.fullName,
       cell: (r) => (
         <div>
           <p className="font-semibold text-pos-ink">{r.fullName}</p>
-          <p className="text-xs text-pos-ink/60">{r.email}</p>
+          <p className="break-all text-[13px] text-pos-ink/60">{r.email}</p>
         </div>
       ),
     },
     {
       key: "phone",
+      hideOnCard: true,
       header: "Phone",
       cell: (r) => <span className="tabular text-pos-ink/75">{r.phoneE164}</span>,
     },
@@ -167,15 +168,13 @@ export default function RolesPage() {
       key: "status",
       header: "Status",
       sort: (r) => r.status,
-      cell: (r) => (
-        <Pill tone={r.status === "active" ? "success" : "danger"}>
-          {r.status === "active" ? "Active" : "Suspended"}
-        </Pill>
-      ),
+      cell: (r) =>
+        r.status === "active" ? <span className="text-pos-ink/70">Active</span> : <Pill tone="danger">Suspended</Pill>,
     },
     {
       key: "projects",
-      header: "Active load",
+      hideOnCard: true,
+      header: "Load",
       cell: (r) => (
         <span className="tabular text-pos-ink/75">
           {r.role === "SUPERVISOR" ? `${r.staffProfile?.activeProjectsCount ?? 0} projects` : "All queues"}
@@ -184,13 +183,14 @@ export default function RolesPage() {
     },
     {
       key: "joined",
+      hideOnCard: true,
       header: "Joined",
       sort: (r) => r.createdAt,
-      cell: (r) => <span className="text-xs text-pos-ink/65">{formatIstDate(r.createdAt)}</span>,
+      cell: (r) => <span className="text-[13px] text-pos-ink/65">{formatIstDate(r.createdAt)}</span>,
     },
     {
       key: "actions",
-      header: "Control",
+      header: "Access",
       align: "right",
       cell: (r) => {
         const staffRole = r.role as StaffRole;
@@ -198,14 +198,14 @@ export default function RolesPage() {
         const allowed = canManageTargetRole(staffRole) && r.status === "active" && !isSelf;
         if (!allowed) {
           return (
-            <span className="text-xs text-pos-ink/45">
+            <span className="text-[13px] text-pos-ink/45">
               {isSelf ? "Current session" : r.status !== "active" ? "Revoked" : !isFounder ? "Founder only" : "Protected"}
             </span>
           );
         }
         return (
           <Button
-            size="xs"
+            size="sm"
             variant="danger-soft"
             onClick={() => {
               setFormError(null);
@@ -223,9 +223,8 @@ export default function RolesPage() {
   return (
     <div className="space-y-5">
       <PageHeader
-        kicker="Staff access"
         title="Roles"
-        sub="Appoint or remove internal staff. A client or doer account can never be made staff."
+        sub="Appoint or remove staff. Client and doer accounts can't be made staff."
         actions={
           <Button
             variant="primary"
@@ -243,13 +242,9 @@ export default function RolesPage() {
 
       {!isFounder ? (
         <Note tone="warning">
-          You're signed in as Admin. You can manage Supervisors and Support. Only the founder can appoint or remove QQD and Admin staff.
+          You can manage Supervisors and Support. Only the founder can change QQD and Admin staff.
         </Note>
-      ) : (
-        <Note tone="sky">
-          Only the founder can appoint or remove QQD and Admin staff. The PRD's permission table also lists Admin for QQD; this follows the founder-only rule.
-        </Note>
-      )}
+      ) : null}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Segmented
@@ -257,8 +252,8 @@ export default function RolesPage() {
           value={roleFilter}
           onChange={setRoleFilter}
           options={[
-            { value: "ALL", label: "All staff", count: staffQuery.data?.length ?? 0 },
-            ...STAFF_ROLES.map((r) => ({ value: r, label: r, count: countsByRole[r] })),
+            { value: "ALL", label: "All", count: staffQuery.data?.length ?? 0 },
+            ...STAFF_ROLES.map((r) => ({ value: r, label: r === "QQD" ? r : r.charAt(0) + r.slice(1).toLowerCase(), count: countsByRole[r] })),
           ]}
         />
       </div>
@@ -275,7 +270,7 @@ export default function RolesPage() {
           empty={{
             icon: <ShieldCheck />,
             title: "No staff members in this role",
-            body: "Appoint a staff member or switch the role filter.",
+
           }}
         />
       </Panel>
@@ -284,7 +279,7 @@ export default function RolesPage() {
       <Dialog open={appointOpen} onOpenChange={setAppointOpen}>
         <DialogContent
           title="Appoint staff member"
-          description="Creates a staff account, or changes the role of an existing one. The email and phone can't belong to a client or doer."
+          description="The email and phone can't belong to a client or doer."
           footer={
             <>
               <Button variant="outline" onClick={() => setAppointOpen(false)}>
@@ -333,7 +328,7 @@ export default function RolesPage() {
               )}
             </Field>
 
-            <Field label="Phone (E.164)" hint="Must be unique across clients, doers, and staff." required>
+            <Field label="Phone" hint="With country code, for example +91." required>
               {({ id }) => (
                 <Input
                   id={id}
@@ -350,7 +345,7 @@ export default function RolesPage() {
                 <Textarea
                   id={id}
                   required
-                  placeholder="State why this staff appointment is being made."
+                  placeholder="Why are you appointing them?"
                   value={reason}
                   onChange={(e) => setReason(e.target.value)}
                 />
@@ -358,7 +353,7 @@ export default function RolesPage() {
             </Field>
 
             {formError ? (
-              <div role="alert" className="rounded-[10px] bg-danger-bg px-3.5 py-2.5 text-xs font-medium text-danger-ink">
+              <div role="alert" className="rounded-[10px] bg-danger-bg px-3.5 py-2.5 text-[13px] font-medium text-danger-ink">
                 {formError}
               </div>
             ) : null}
@@ -370,7 +365,7 @@ export default function RolesPage() {
       <Dialog open={Boolean(revokeTarget)} onOpenChange={(o) => !o && setRevokeTarget(null)}>
         <DialogContent
           title={revokeTarget ? `Revoke ${revokeTarget.fullName}` : "Revoke access"}
-          description="Their account is suspended and they are signed out everywhere straight away. The account and its history are kept."
+          description="They are signed out everywhere straight away. Their history is kept."
           footer={
             <>
               <Button variant="outline" onClick={() => setRevokeTarget(null)}>
@@ -384,18 +379,18 @@ export default function RolesPage() {
         >
           <form id="revoke-role-form" onSubmit={submitRevoke} className="space-y-4">
             {revokeTarget ? (
-              <div className="rounded-[12px] bg-pos-muted p-3 text-xs text-pos-ink/75">
+              <div className="rounded-[12px] bg-pos-muted p-3 text-[13px] text-pos-ink/75">
                 Revoking <strong className="text-pos-ink">{revokeTarget.role}</strong> access for{" "}
                 <strong className="text-pos-ink">{revokeTarget.email}</strong>.
               </div>
             ) : null}
 
-            <Field label="Reason for revocation" required>
+            <Field label="Reason" required>
               {({ id }) => (
                 <Textarea
                   id={id}
                   required
-                  placeholder="Required reason logged to the immutable audit trail."
+                  placeholder="Saved in the audit log."
                   value={reason}
                   onChange={(e) => setReason(e.target.value)}
                 />
@@ -403,7 +398,7 @@ export default function RolesPage() {
             </Field>
 
             {formError ? (
-              <div role="alert" className="rounded-[10px] bg-danger-bg px-3.5 py-2.5 text-xs font-medium text-danger-ink">
+              <div role="alert" className="rounded-[10px] bg-danger-bg px-3.5 py-2.5 text-[13px] font-medium text-danger-ink">
                 {formError}
               </div>
             ) : null}

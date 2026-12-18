@@ -237,9 +237,7 @@ export default function PnlPage() {
   return (
     <div className="space-y-5">
       <PageHeader
-        kicker="Company financials"
         title="Profit and loss"
-        sub="Revenue, costs and margin for any period, with breakdowns by category, supervisor, urgency, doer level and source."
         actions={
           <Segmented
             aria-label="Period preset"
@@ -248,18 +246,18 @@ export default function PnlPage() {
             onChange={onPresetChange}
             options={[
               { value: "month", label: "This month" },
-              { value: "quarter", label: `This quarter (Q${currentFyQuarter(Date.now()).quarter})` },
+              { value: "quarter", label: `Q${currentFyQuarter(Date.now()).quarter}` },
               { value: "lastQuarter", label: "Last quarter" },
-              { value: "fy", label: "This financial year" },
+              { value: "fy", label: "This year" },
               { value: "custom", label: "Custom" },
             ]}
           />
         }
       />
 
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-pos-line bg-pos-surface px-4 py-3">
-        <div className="flex flex-wrap items-center gap-3 text-sm">
-          <span className="font-medium text-pos-ink/70">Period range:</span>
+      <div className="pos-card flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+        <div className="flex flex-wrap items-center gap-2 text-[14px] sm:gap-3">
+          <span className="font-medium text-pos-ink/70">From</span>
           <Input
             type="date"
             aria-label="Period from"
@@ -268,7 +266,7 @@ export default function PnlPage() {
               setPreset("custom");
               setFrom(e.target.value);
             }}
-            className="w-40"
+            className="w-[150px] sm:w-40"
           />
           <span className="text-pos-ink/50">to</span>
           <Input
@@ -279,71 +277,69 @@ export default function PnlPage() {
               setPreset("custom");
               setTo(e.target.value);
             }}
-            className="w-40"
+            className="w-[150px] sm:w-40"
           />
           {invalidDateRange ? (
-            <span role="alert" className="text-xs font-medium text-danger-ink">
+            <span role="alert" className="text-[13px] font-medium text-danger-ink">
               Start date must be on or before end date.
             </span>
           ) : null}
         </div>
-        <span className="text-xs text-pos-ink/60">Reporting currency: INR only</span>
+        <span className="text-[13px] text-pos-ink/55">All amounts in INR</span>
       </div>
 
-      <Note tone="sky">
-        <strong>Notes:</strong> Each quote is split 33% supervisor, 33% doer pool and 34% AssignX. This replaces the PRD's per-level doer cut and salaried supervisors. Salaries cover QQD, Support and other fixed staff. A part month gets the matching share of that month's salaries and costs. The currency view appears once more than one currency is in use.
-      </Note>
+      <Note>Each quote is split 33% supervisor, 33% doer pool and 34% AssignX. Salaries cover QQD, Support and other fixed staff.</Note>
 
-      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-3.5 xl:grid-cols-4">
         <StatTile
           label="Net revenue"
           tone="ink"
           loading={pnlQuery.isLoading}
           value={data ? formatInrShort(data.totals.netRevenue) : "0"}
-          foot={data ? `Gross: ${formatInr(data.totals.grossRevenue)}` : undefined}
+          foot={data ? `Gross ${formatInr(data.totals.grossRevenue)}` : undefined}
         />
         <StatTile
           label="Gross margin"
           tone="sky"
           loading={pnlQuery.isLoading}
           value={data ? formatInrShort(data.totals.grossMargin) : "0"}
-          foot={data ? `${marginPctValue(data.totals.grossMargin, data.totals.netRevenue).toFixed(1)}% of net revenue` : undefined}
+          foot={data ? `${marginPctValue(data.totals.grossMargin, data.totals.netRevenue).toFixed(1)}% of net` : undefined}
         />
         <StatTile
-          label="Supervisor + Doer payouts"
+          label="Payouts"
           tone="plain"
           loading={pnlQuery.isLoading}
           value={data ? formatInrShort(data.totals.doerCost + data.totals.supervisorShare) : "0"}
-          foot="33% Doer pool + 33% Supervisor"
+          foot="Supervisors and doers"
         />
         <StatTile
           label="Net margin"
           tone="mint"
           loading={pnlQuery.isLoading}
           value={data ? formatInrShort(data.totals.netMargin) : "0"}
-          foot={data ? `After ${formatInr(data.totals.salaries + data.totals.otherOpex)} fixed costs` : undefined}
+          foot={data ? `After ${formatInrShort(data.totals.salaries + data.totals.otherOpex)} costs` : undefined}
         />
       </div>
 
       {/* Statement + Manual Fixed Costs Form */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1.2fr_0.8fr]">
-        <Panel title="Profit and loss statement" sub="In rupees, from the same records as the project ledger" flush>
+        <Panel title="Statement" flush>
           {pnlQuery.isLoading ? (
             <div className="p-5"><div className="skeleton h-64 w-full" /></div>
           ) : (
-            <div className="overflow-x-auto px-4 pb-4 pt-2">
-              <table className="pos-table w-full border-separate border-spacing-0 text-sm">
+            <div className="overflow-x-auto">
+              <table className="pos-table w-full border-separate border-spacing-0 text-[14px]">
                 <thead>
                   <tr>
-                    <th className="px-4 py-2.5 text-left">Line item</th>
-                    <th className="px-4 py-2.5 text-right">Amount (INR)</th>
+                    <th className="px-4 py-2.5 text-left sm:px-5">Line</th>
+                    <th className="px-4 py-2.5 text-right sm:px-5">Amount</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-pos-line/70">
                   {statementRows.map((row) => (
-                    <tr key={row.key} className={row.bold ? "bg-pos-tint/50 font-semibold" : ""}>
-                      <td className="px-4 py-2.5 text-pos-ink">{row.label}</td>
-                      <td className="px-4 py-2.5 text-right tabular">
+                    <tr key={row.key} className={row.bold ? "bg-pos-muted/60 font-semibold" : ""}>
+                      <td className="border-b border-pos-line/60 px-4 py-2.5 text-pos-ink sm:px-5">{row.label}</td>
+                      <td className="whitespace-nowrap border-b border-pos-line/60 px-4 py-2.5 text-right tabular sm:px-5">
                         {row.subtract && row.amount > 0 ? "- " : ""}
                         <Money amount={row.amount} />
                       </td>
@@ -356,8 +352,8 @@ export default function PnlPage() {
         </Panel>
 
         <Panel
-          title="Fixed staff salaries and operating costs"
-          sub="Entered by hand each month until payroll is connected. Every save is in the audit log."
+          title="Monthly fixed costs"
+          sub="Entered by hand each month. Every save is logged."
         >
           <form onSubmit={handleCostSubmit} className="space-y-4">
             <Field label="Month (YYYY-MM)" required>
@@ -381,7 +377,7 @@ export default function PnlPage() {
                 />
               )}
             </Field>
-            <Field label="Salaries (INR)" hint="QQD, Support, and fixed staff only (supervisors are in 33% share)." required>
+            <Field label="Salaries (INR)" hint="QQD, Support and other fixed staff." required>
               {({ id }) => (
                 <Input id={id} value={salariesInput} onChange={(e) => setSalariesInput(e.target.value)} className="tabular" />
               )}
@@ -406,7 +402,7 @@ export default function PnlPage() {
                 )}
               </Field>
             ) : costError ? (
-              <p role="alert" className="text-xs font-medium text-danger-ink">
+              <p role="alert" className="text-[13px] font-medium text-danger-ink">
                 {costError}
               </p>
             ) : null}
@@ -419,7 +415,7 @@ export default function PnlPage() {
 
       {/* Charts */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-        <Panel title="Margin trend by month" sub="Net revenue vs gross and net margin (INR)">
+        <Panel title="Margin by month">
           <div className="h-64 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={trendChartData}>
@@ -442,7 +438,7 @@ export default function PnlPage() {
           </div>
         </Panel>
 
-        <Panel title="Margin % by category" sub="Gross margin percentage per discipline">
+        <Panel title="Margin % by category">
           <div className="h-64 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={categoryChartData}>
@@ -466,8 +462,7 @@ export default function PnlPage() {
 
       {/* Breakdown Tabs */}
       <Panel
-        title="P&L Breakdown"
-        sub="Switch dimension to inspect margin performance"
+        title="Breakdown"
         actions={
           <Segmented
             aria-label="Breakdown dimension"
@@ -502,7 +497,7 @@ export default function PnlPage() {
             </>
           }
         >
-          <p className="text-sm text-pos-ink/80">
+          <p className="text-[14px] text-pos-ink/80">
             Recording INR {salariesInput || "0"} in fixed staff salaries and INR {opexInput || "0"} in operating costs for{" "}
             <strong>{costPeriod}</strong>.
           </p>

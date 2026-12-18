@@ -2,13 +2,13 @@ import { forwardRef, useId } from "react";
 import { cn } from "@/lib/cn";
 
 const control =
-  "w-full rounded-[10px] border border-pos-line bg-pos-surface px-3 text-[13.5px] text-pos-ink transition-[border-color,box-shadow] placeholder:text-pos-ink/45 hover:border-sky/60 focus-visible:border-pos-accent focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-sky/20 disabled:cursor-not-allowed disabled:bg-pos-muted disabled:text-pos-ink/50 aria-invalid:border-danger-dot aria-invalid:ring-danger-dot/20";
+  "w-full rounded-[10px] border border-pos-line bg-pos-surface px-3 text-[16px] text-pos-ink transition-[border-color,box-shadow] placeholder:text-pos-ink/45 hover:border-pos-ink/25 sm:text-[14px] focus-visible:border-pos-accent focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-pos-accent/20 disabled:cursor-not-allowed disabled:bg-pos-muted disabled:text-pos-ink/50 aria-invalid:border-danger-dot aria-invalid:ring-danger-dot/20";
 
 export const Input = forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTMLInputElement>>(function Input(
   { className, ...props },
   ref,
 ) {
-  return <input ref={ref} className={cn(control, "h-9", className)} {...props} />;
+  return <input ref={ref} className={cn(control, "h-11 sm:h-9", className)} {...props} />;
 });
 
 export const Textarea = forwardRef<HTMLTextAreaElement, React.TextareaHTMLAttributes<HTMLTextAreaElement>>(
@@ -41,7 +41,7 @@ export function Field({
   return (
     <div className={cn("flex flex-col gap-1.5", className)}>
       <div className="flex items-baseline justify-between gap-3">
-        <label htmlFor={id} className="text-[12.5px] font-semibold text-pos-ink/85">
+        <label htmlFor={id} className="text-[13px] font-semibold text-pos-ink/85">
           {label}
           {required ? (
             <span className="ml-0.5 text-danger-ink" aria-hidden="true">
@@ -53,11 +53,11 @@ export function Field({
       </div>
       {children({ id, describedBy, invalid: Boolean(error) })}
       {error ? (
-        <p id={errorId} role="alert" aria-live="polite" className="text-xs font-medium text-danger-ink">
+        <p id={errorId} role="alert" aria-live="polite" className="text-[13px] font-medium text-danger-ink">
           {error}
         </p>
       ) : hint ? (
-        <p id={hintId} className="text-xs text-pos-ink/55">
+        <p id={hintId} className="text-[13px] text-pos-ink/55">
           {hint}
         </p>
       ) : null}
@@ -101,7 +101,7 @@ export function Checkbox({
       </span>
       <span className="min-w-0">
         <span className="block text-[13px] font-medium text-pos-ink">{label}</span>
-        {description ? <span className="block text-xs text-pos-ink/60">{description}</span> : null}
+        {description ? <span className="block text-[13px] text-pos-ink/60">{description}</span> : null}
       </span>
     </label>
   );

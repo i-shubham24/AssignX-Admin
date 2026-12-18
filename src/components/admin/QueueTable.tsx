@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
 import { cn } from "@/lib/cn";
+import { useWide } from "@/lib/use-media";
 import { EmptyState, ErrorState, SkeletonRows } from "./kit";
 
 export interface Column<T> {
@@ -12,6 +13,8 @@ export interface Column<T> {
   className?: string;
   align?: "left" | "right";
   width?: string;
+  /** On phones, rows become cards: hide this column there. */
+  hideOnCard?: boolean;
 }
 
 export function QueueTable<T>({
@@ -40,6 +43,7 @@ export function QueueTable<T>({
   caption: string;
 }) {
   const navigate = useNavigate();
+  const wide = useWide();
   const [sort, setSort] = useState<{ key: string; dir: 1 | -1 } | null>(null);
 
   const sorted = useMemo(() => {
@@ -57,9 +61,61 @@ export function QueueTable<T>({
   if (loading || !sorted) return <SkeletonRows rows={6} />;
   if (sorted.length === 0) return <EmptyState {...empty} />;
 
+  if (!wide) {
+    // Phones: each row is a compact card. The first column is the title line.
+    const [head, ...rest] = columns.filter((c) => !c.hideOnCard);
+    return (
+      <ul className="divide-y divide-pos-line/70" aria-label={caption}>
+        {sorted.map((row) => {
+          const to = href?.(row);
+          const interactive = Boolean(to || onRowClick);
+          const trigger = () => {
+            if (to) navigate(to);
+            else if (onRowClick) onRowClick(row);
+          };
+          return (
+            <li
+              key={rowKey(row)}
+              tabIndex={interactive ? 0 : undefined}
+              onClick={interactive ? trigger : undefined}
+              onKeyDown={
+                interactive
+                  ? (e) => {
+                      if (e.target !== e.currentTarget) return;
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        trigger();
+                      }
+                    }
+                  : undefined
+              }
+              className={cn(
+                "px-4 py-3.5 text-[14px]",
+                interactive && "cursor-pointer active:bg-pos-muted focus-visible:bg-pos-muted focus-visible:outline-none",
+                rowClassName?.(row),
+              )}
+            >
+              {head ? <div className="min-w-0">{head.cell(row)}</div> : null}
+              {rest.length ? (
+                <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1.5">
+                  {rest.map((c) => (
+                    <div key={c.key} className="min-w-0">
+                      <dt className="text-[13px] text-pos-ink/50">{c.header}</dt>
+                      <dd className="min-w-0 break-words text-[13px]">{c.cell(row)}</dd>
+                    </div>
+                  ))}
+                </dl>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+    );
+  }
+
   return (
-    <div className="overflow-x-auto px-4 pb-4 pt-1">
-      <table className="pos-table w-full border-separate border-spacing-0 text-left text-[13px]">
+    <div className="overflow-x-auto">
+      <table className="pos-table w-full border-separate border-spacing-0 text-left text-[14px]">
         <caption className="sr-only">{caption}</caption>
         <thead>
           <tr>
@@ -71,7 +127,7 @@ export function QueueTable<T>({
                   scope="col"
                   style={c.width ? { width: c.width } : undefined}
                   className={cn(
-                    "h-10 px-3.5 text-[12px] tracking-[0.02em]",
+                    "h-10 px-4 text-[13px] first:pl-5 last:pr-5",
                     c.align === "right" && "text-right",
                     c.className,
                   )}
@@ -84,8 +140,8 @@ export function QueueTable<T>({
                         setSort((s) => (s?.key === c.key ? (s.dir === 1 ? { key: c.key, dir: -1 } : null) : { key: c.key, dir: 1 }))
                       }
                       className={cn(
-                        "group inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 -mx-1.5 text-white/90 transition-colors hover:bg-white/12 hover:text-white",
-                        active && "text-mint",
+                        "group -mx-1.5 inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 transition-colors hover:text-pos-ink",
+                        active && "text-pos-ink",
                       )}
                     >
                       {c.header}
@@ -107,8 +163,8 @@ export function QueueTable<T>({
             })}
           </tr>
         </thead>
-        <tbody className="divide-y divide-pos-line/70">
-          {sorted.map((row, idx) => {
+        <tbody>
+          {sorted.map((row) => {
             const to = href?.(row);
             const interactive = Boolean(to || onRowClick);
             const trigger = () => {
@@ -132,13 +188,19 @@ export function QueueTable<T>({
                 }
                 className={cn(
                   "transition-colors",
-                  idx % 2 === 1 ? "bg-pos-muted/40" : "bg-pos-surface",
-                  interactive && "cursor-pointer hover:bg-pos-tint/70 focus-visible:bg-pos-tint/80 focus-visible:outline-none",
+                  interactive && "cursor-pointer hover:bg-pos-muted/60 focus-visible:bg-pos-muted focus-visible:outline-none",
                   rowClassName?.(row),
                 )}
               >
                 {columns.map((c) => (
-                  <td key={c.key} className={cn("px-3.5 py-3 align-middle", c.align === "right" && "text-right", c.className)}>
+                  <td
+                    key={c.key}
+                    className={cn(
+                      "border-b border-pos-line/60 px-4 py-3 align-middle first:pl-5 last:pr-5",
+                      c.align === "right" && "text-right",
+                      c.className,
+                    )}
+                  >
                     {c.cell(row)}
                   </td>
                 ))}

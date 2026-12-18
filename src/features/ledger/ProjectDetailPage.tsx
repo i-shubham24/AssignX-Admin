@@ -27,10 +27,10 @@ export default function ProjectDetailPage() {
       <div className="space-y-4" aria-busy="true">
         <div className="skeleton h-9 w-80" />
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="skeleton h-36 rounded-[14px]" />
-          <div className="skeleton h-36 rounded-[14px]" />
-          <div className="skeleton h-36 rounded-[14px]" />
-          <div className="skeleton h-36 rounded-[14px]" />
+          <div className="skeleton h-28 rounded-[14px]" />
+          <div className="skeleton h-28 rounded-[14px]" />
+          <div className="skeleton h-28 rounded-[14px]" />
+          <div className="skeleton h-28 rounded-[14px]" />
         </div>
         <div className="skeleton h-72 rounded-[14px]" />
       </div>
@@ -47,40 +47,43 @@ export default function ProjectDetailPage() {
   return (
     <div className="space-y-5">
       <PageHeader
-        back={{ to: "/ledger", label: "Back to projects ledger" }}
+        back={{ to: "/ledger", label: "Projects" }}
         kicker={
-          <span className="inline-flex items-center gap-2">
+          <span className="inline-flex flex-wrap items-center gap-2">
             <Code className="font-semibold text-pos-ink">{p.code}</Code>
-            <CategoryBadge category={p.category} />
             <StatusPill status={p.status} />
-            <UrgencyPill urgency={p.urgency} />
+            <UrgencyPill urgency={p.urgency} hideStandard />
           </span>
         }
         title={p.title}
-        sub={`Client: ${p.clientName} | Supervisor: ${p.supervisorName ?? "Unassigned"} | QQD: ${p.qqdName ?? "Pending"}`}
+        sub={
+          <>
+            <CategoryBadge category={p.category} className="mr-2 align-middle" />
+            Client {p.clientName}. Supervisor {p.supervisorName ?? "not assigned"}. QQD {p.qqdName ?? "pending"}.
+          </>
+        }
       />
 
       {p.stalled ? (
         <Note tone="warning">
-          This project isn't in any work queue, so nobody owns it right now. It is marked as stalled.
+          Stalled: this project is not in any queue, so nobody owns it.
         </Note>
       ) : null}
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
-        <StatTile label="Client quote" tone="ink" value={<Money amount={p.quoteAmountInr} />} foot={`Paid: ${p.paidInr > 0 ? "Captured" : "Unpaid"}`} />
-        <StatTile label="Doer cost" tone="plain" value={<Money amount={p.doerCostInr} />} foot={`${d.doers.length} doer allocation(s)`} />
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-5">
+        <StatTile label="Client quote" tone="ink" value={<Money amount={p.quoteAmountInr} />} foot={p.paidInr > 0 ? "Paid" : "Unpaid"} />
+        <StatTile label="Doer cost" tone="plain" value={<Money amount={p.doerCostInr} />} foot={`${d.doers.length} doers`} />
         <StatTile label="Supervisor share (33%)" tone="plain" value={<Money amount={p.supervisorShareInr} />} foot={p.supervisorName ?? "Unassigned"} />
-        <StatTile label="Fees, refunds & credits" tone="plain" value={<Money amount={p.gatewayFeeInr + p.refundedInr + p.creditsRedeemedInr + p.chargebackInr} />} foot="Gateway + refund + credits" />
+        <StatTile label="Fees and refunds" tone="plain" value={<Money amount={p.gatewayFeeInr + p.refundedInr + p.creditsRedeemedInr + p.chargebackInr} />} foot="Incl. credits" />
         <StatTile
-          label="Realized margin"
+          label="Margin"
           tone={p.marginInr > 0 ? "mint" : "plain"}
           value={<Money amount={p.marginInr} />}
-          foot="Read-only ledger calculation"
         />
       </div>
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1.2fr_0.8fr]">
-        <Panel title="Lifecycle & money summary">
+        <Panel title="Summary">
           <KeyValue
             cols={3}
             items={[
@@ -121,21 +124,21 @@ export default function ProjectDetailPage() {
           />
         </Panel>
 
-        <Panel title="Quote history" sub={`${d.quotes.length} version(s)`}>
+        <Panel title="Quote history">
           {d.quotes.length === 0 ? (
-            <p className="text-sm text-pos-ink/55">No quote issued yet.</p>
+            <p className="text-[14px] text-pos-ink/55">No quote issued yet.</p>
           ) : (
-            <ul className="space-y-2.5 text-sm">
+            <ul className="space-y-2.5 text-[14px]">
               {d.quotes.map((q) => (
                 <li key={q.id} className="rounded-[10px] border border-pos-line bg-pos-muted/40 p-3">
                   <div className="flex items-center justify-between">
                     <span className="font-semibold text-pos-ink">Version {q.version}</span>
                     <Money amount={q.amountInrPaise} />
                   </div>
-                  <p className="mt-1 text-xs text-pos-ink/60">
-                    Set by {q.setByName} on {formatIstDateTime(q.setAt)} ({q.deliveryDurationHours}h delivery window)
+                  <p className="mt-1 text-[13px] text-pos-ink/60">
+                    {q.setByName}, {formatIstDateTime(q.setAt)}. {q.deliveryDurationHours}h to deliver.
                   </p>
-                  {q.note ? <p className="mt-1 text-xs text-pos-ink/75">{q.note}</p> : null}
+                  {q.note ? <p className="mt-1 text-[13px] text-pos-ink/75">{q.note}</p> : null}
                 </li>
               ))}
             </ul>
@@ -144,42 +147,40 @@ export default function ProjectDetailPage() {
       </div>
 
       {/* Doers, Payouts, TDS */}
-      <Panel title="Doer allocations and TDS" sub={`${d.doers.length} assignment(s)`} flush>
+      <Panel title="Doers and TDS" flush>
         {d.doers.length === 0 ? (
-          <p className="p-5 text-sm text-pos-ink/55">No doer assigned to this project yet.</p>
+          <p className="p-5 text-[14px] text-pos-ink/55">No doer assigned to this project yet.</p>
         ) : (
-          <div className="overflow-x-auto px-4 pb-4 pt-2">
-            <table className="pos-table w-full border-separate border-spacing-0 text-xs">
+          <div className="overflow-x-auto">
+            <table className="pos-table w-full min-w-[560px] border-separate border-spacing-0 text-[14px]">
               <thead>
                 <tr>
-                  <th className="px-3 py-2 text-left">Doer</th>
-                  <th className="px-3 py-2 text-left">Level at offer</th>
-                  <th className="px-3 py-2 text-left">Status</th>
-                  <th className="px-3 py-2 text-right">Gross</th>
-                  <th className="px-3 py-2 text-right">TDS (194J)</th>
-                  <th className="px-3 py-2 text-right">Net payout</th>
-                  <th className="px-3 py-2 text-left">Payout status</th>
+                  <th className="px-4 py-2.5 text-left">Doer</th>
+                  <th className="px-4 py-2.5 text-left">Level at offer</th>
+                  <th className="px-4 py-2.5 text-left">Status</th>
+                  <th className="px-4 py-2.5 text-right">Gross</th>
+                  <th className="px-4 py-2.5 text-right">TDS (194J)</th>
+                  <th className="px-4 py-2.5 text-right">Net payout</th>
+                  <th className="px-4 py-2.5 text-left">Payout status</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-pos-line">
+              <tbody className="[&_td]:border-b [&_td]:border-pos-line/60">
                 {d.doers.map((alloc) => (
                   <tr key={alloc.id}>
-                    <td className="px-3 py-2.5">
+                    <td className="px-4 py-3">
                       <Link to={`/people/${alloc.doerId}`} className="font-semibold text-pos-accent hover:underline">
                         {alloc.doerName}
                       </Link>
                       <span className="ml-2 ident text-pos-ink/60">{alloc.doerCode}</span>
                     </td>
-                    <td className="px-3 py-2.5">Level {alloc.levelAtOffer}</td>
-                    <td className="px-3 py-2.5">
-                      <Pill tone={alloc.status === "completed" || alloc.status === "accepted" ? "success" : "neutral"} dot={false}>
-                        {alloc.status}
-                      </Pill>
+                    <td className="px-4 py-3">Level {alloc.levelAtOffer}</td>
+                    <td className="px-4 py-3">
+                      <span className="capitalize text-pos-ink/80">{alloc.status}</span>
                     </td>
-                    <td className="px-3 py-2.5 text-right"><Money amount={alloc.payoutAmountInr} /></td>
-                    <td className="px-3 py-2.5 text-right"><Money amount={alloc.tdsAmountInr} /></td>
-                    <td className="px-3 py-2.5 text-right"><Money amount={alloc.netPayoutInr} /></td>
-                    <td className="px-3 py-2.5">
+                    <td className="px-4 py-3 text-right"><Money amount={alloc.payoutAmountInr} /></td>
+                    <td className="px-4 py-3 text-right"><Money amount={alloc.tdsAmountInr} /></td>
+                    <td className="px-4 py-3 text-right"><Money amount={alloc.netPayoutInr} /></td>
+                    <td className="px-4 py-3">
                       <Pill tone={alloc.payoutStatus === "paid" ? "success" : alloc.payoutStatus === "failed" ? "danger" : "info"} dot={false}>
                         {alloc.payoutStatus}
                       </Pill>
@@ -194,31 +195,29 @@ export default function ProjectDetailPage() {
 
       {/* Transactions & Invoices */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1.3fr_0.7fr]">
-        <Panel title="Transactions" sub="Every money movement on this project" flush>
+        <Panel title="Transactions" flush>
           {d.transactions.length === 0 ? (
-            <p className="p-5 text-sm text-pos-ink/55">No financial transactions yet.</p>
+            <p className="p-5 text-[14px] text-pos-ink/55">No financial transactions yet.</p>
           ) : (
-            <div className="overflow-x-auto px-4 pb-4 pt-2">
-              <table className="pos-table w-full border-separate border-spacing-0 text-xs">
+            <div className="overflow-x-auto">
+              <table className="pos-table w-full min-w-[560px] border-separate border-spacing-0 text-[14px]">
                 <thead>
                   <tr>
-                    <th className="px-3 py-2 text-left">Time (IST)</th>
-                    <th className="px-3 py-2 text-left">Type</th>
-                    <th className="px-3 py-2 text-left">Memo</th>
-                    <th className="px-3 py-2 text-right">Amount</th>
+                    <th className="px-4 py-2.5 text-left">Time (IST)</th>
+                    <th className="px-4 py-2.5 text-left">Type</th>
+                    <th className="px-4 py-2.5 text-left">Memo</th>
+                    <th className="px-4 py-2.5 text-right">Amount</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-pos-line">
+                <tbody className="[&_td]:border-b [&_td]:border-pos-line/60">
                   {d.transactions.map((tx) => (
                     <tr key={tx.id}>
-                      <td className="whitespace-nowrap px-3 py-2.5 text-pos-ink/65">{formatIstDateTime(tx.createdAt)}</td>
-                      <td className="px-3 py-2.5">
-                        <Pill tone={tx.direction === "IN" ? "success" : tx.direction === "OUT" ? "warning" : "neutral"} dot={false}>
-                          {txTypeLabel(tx.type)}
-                        </Pill>
+                      <td className="whitespace-nowrap px-4 py-3 text-pos-ink/65">{formatIstDateTime(tx.createdAt)}</td>
+                      <td className="px-4 py-3">
+                        <span className="whitespace-nowrap text-pos-ink/85">{txTypeLabel(tx.type)}</span>
                       </td>
-                      <td className="px-3 py-2.5 text-pos-ink/80">{tx.memo}</td>
-                      <td className="px-3 py-2.5 text-right"><Money amount={tx.inrEquivalentPaise} /></td>
+                      <td className="px-4 py-3 text-pos-ink/80">{tx.memo}</td>
+                      <td className="px-4 py-3 text-right"><Money amount={tx.inrEquivalentPaise} /></td>
                     </tr>
                   ))}
                 </tbody>
@@ -227,13 +226,13 @@ export default function ProjectDetailPage() {
           )}
         </Panel>
 
-        <Panel title="Invoices, credit notes & reserve">
-          <div className="space-y-3 text-xs">
+        <Panel title="Invoices and reserve">
+          <div className="space-y-3 text-[13px]">
             {d.invoices.map((inv) => (
               <div key={inv.id} className="rounded-[10px] border border-pos-line p-3">
                 <div className="flex items-center justify-between">
                   <Code className="font-semibold text-pos-ink">{inv.number}</Code>
-                  <Pill tone={inv.type === "CREDIT_NOTE" ? "warning" : "info"} dot={false}>{humanizeCode(inv.type)}</Pill>
+                  <span className="text-pos-ink/65">{humanizeCode(inv.type)}</span>
                 </div>
                 <div className="mt-1 flex justify-between text-pos-ink/65">
                   <span>FY {inv.financialYear}</span>
@@ -250,7 +249,7 @@ export default function ProjectDetailPage() {
                   <Money amount={d.reserve.amountInr} />
                   <Pill tone={d.reserve.status === "RELEASED" ? "success" : "info"} dot={false}>{humanizeCode(d.reserve.status)}</Pill>
                 </div>
-                <p className="mt-1 text-[11px] text-pos-ink/55">Release scheduled: {formatIstDateTime(d.reserve.releaseAt)}</p>
+                <p className="mt-1 text-[13px] text-pos-ink/55">Release scheduled: {formatIstDateTime(d.reserve.releaseAt)}</p>
               </div>
             ) : null}
           </div>
@@ -259,44 +258,44 @@ export default function ProjectDetailPage() {
 
       {/* Payouts and refunds: status, UTR, who executed, who recommended and decided. */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-        <Panel title="Payouts" sub={`${d.payouts.length} on this project`} flush>
+        <Panel title="Payouts" flush>
           {d.payouts.length === 0 ? (
-            <p className="p-5 text-sm text-pos-ink/55">No payouts yet.</p>
+            <p className="p-5 text-[14px] text-pos-ink/55">No payouts yet.</p>
           ) : (
-            <div className="overflow-x-auto px-4 pb-4 pt-2">
-              <table className="pos-table w-full border-separate border-spacing-0 text-xs">
+            <div className="overflow-x-auto">
+              <table className="pos-table w-full min-w-[560px] border-separate border-spacing-0 text-[14px]">
                 <thead>
                   <tr>
-                    <th className="px-3 py-2 text-left">Recipient</th>
-                    <th className="px-3 py-2 text-left">Status</th>
-                    <th className="px-3 py-2 text-right">Gross</th>
-                    <th className="px-3 py-2 text-right">TDS</th>
-                    <th className="px-3 py-2 text-right">Net</th>
-                    <th className="px-3 py-2 text-left">UTR</th>
-                    <th className="px-3 py-2 text-left">Sent by</th>
+                    <th className="px-4 py-2.5 text-left">Recipient</th>
+                    <th className="px-4 py-2.5 text-left">Status</th>
+                    <th className="px-4 py-2.5 text-right">Gross</th>
+                    <th className="px-4 py-2.5 text-right">TDS</th>
+                    <th className="px-4 py-2.5 text-right">Net</th>
+                    <th className="px-4 py-2.5 text-left">UTR</th>
+                    <th className="px-4 py-2.5 text-left">Sent by</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-pos-line">
+                <tbody className="[&_td]:border-b [&_td]:border-pos-line/60">
                   {d.payouts.map((po) => (
                     <tr key={po.id}>
-                      <td className="px-3 py-2.5">
+                      <td className="px-4 py-3">
                         <p className="font-medium text-pos-ink">{po.recipientName}</p>
                         <p className="text-pos-ink/55">
                           {PAYOUT_KIND_LABEL[po.kind] ?? humanizeCode(po.kind)}
                           {po.recipientCode ? ` | ${po.recipientCode}` : ""}
                         </p>
                       </td>
-                      <td className="px-3 py-2.5">
+                      <td className="px-4 py-3">
                         <Pill tone={po.status === "processed" ? "success" : po.status === "failed" ? "danger" : "warning"} dot={false}>
                           {PAYOUT_STATUS_LABEL[po.status] ?? humanizeCode(po.status)}
                         </Pill>
                         {po.processedAt ? <p className="mt-1 text-pos-ink/55">{formatIstDateTime(po.processedAt)}</p> : null}
                       </td>
-                      <td className="px-3 py-2.5 text-right"><Money amount={po.grossPaise} /></td>
-                      <td className="px-3 py-2.5 text-right"><Money amount={po.tdsPaise} /></td>
-                      <td className="px-3 py-2.5 text-right"><Money amount={po.netPaise} /></td>
-                      <td className="px-3 py-2.5">{po.utr ? <Code>{po.utr}</Code> : <span className="text-pos-ink/45">None yet</span>}</td>
-                      <td className="px-3 py-2.5 text-pos-ink/75">{po.executedByName ?? "Not sent"}</td>
+                      <td className="px-4 py-3 text-right"><Money amount={po.grossPaise} /></td>
+                      <td className="px-4 py-3 text-right"><Money amount={po.tdsPaise} /></td>
+                      <td className="px-4 py-3 text-right"><Money amount={po.netPaise} /></td>
+                      <td className="px-4 py-3">{po.utr ? <Code>{po.utr}</Code> : <span className="text-pos-ink/45">None yet</span>}</td>
+                      <td className="px-4 py-3 text-pos-ink/75">{po.executedByName ?? "Not sent"}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -305,35 +304,35 @@ export default function ProjectDetailPage() {
           )}
         </Panel>
 
-        <Panel title="Refunds" sub={`${d.refunds.length} on this project`} flush>
+        <Panel title="Refunds" flush>
           {d.refunds.length === 0 ? (
-            <p className="p-5 text-sm text-pos-ink/55">No refunds.</p>
+            <p className="p-5 text-[14px] text-pos-ink/55">No refunds.</p>
           ) : (
-            <div className="overflow-x-auto px-4 pb-4 pt-2">
-              <table className="pos-table w-full border-separate border-spacing-0 text-xs">
+            <div className="overflow-x-auto">
+              <table className="pos-table w-full min-w-[560px] border-separate border-spacing-0 text-[14px]">
                 <thead>
                   <tr>
-                    <th className="px-3 py-2 text-left">Refund</th>
-                    <th className="px-3 py-2 text-left">Status</th>
-                    <th className="px-3 py-2 text-right">Amount</th>
-                    <th className="px-3 py-2 text-left">Recommended by</th>
-                    <th className="px-3 py-2 text-left">Decided by</th>
+                    <th className="px-4 py-2.5 text-left">Refund</th>
+                    <th className="px-4 py-2.5 text-left">Status</th>
+                    <th className="px-4 py-2.5 text-right">Amount</th>
+                    <th className="px-4 py-2.5 text-left">Recommended by</th>
+                    <th className="px-4 py-2.5 text-left">Decided by</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-pos-line">
+                <tbody className="[&_td]:border-b [&_td]:border-pos-line/60">
                   {d.refunds.map((r) => (
                     <tr key={r.id}>
-                      <td className="px-3 py-2.5">
+                      <td className="px-4 py-3">
                         <p className="font-medium text-pos-ink">{r.kind === "FULL" ? "Full refund" : "Part refund"}</p>
                         <p className="text-pos-ink/55">{r.reason}</p>
                       </td>
-                      <td className="px-3 py-2.5">
+                      <td className="px-4 py-3">
                         <Pill tone={r.status === "processed" ? "success" : r.status === "failed" || r.status === "rejected" ? "danger" : "warning"} dot={false}>
                           {REFUND_STATUS_LABEL[r.status] ?? humanizeCode(r.status)}
                         </Pill>
                         {r.processedAt ? <p className="mt-1 text-pos-ink/55">{formatIstDateTime(r.processedAt)}</p> : null}
                       </td>
-                      <td className="px-3 py-2.5 text-right">
+                      <td className="px-4 py-3 text-right">
                         <Money amount={r.inrEquivalentPaise} />
                         {r.gatewayFeeRetainedInr > 0 ? (
                           <p className="text-pos-ink/55">
@@ -341,8 +340,8 @@ export default function ProjectDetailPage() {
                           </p>
                         ) : null}
                       </td>
-                      <td className="px-3 py-2.5 text-pos-ink/75">{r.recommendedByName}</td>
-                      <td className="px-3 py-2.5 text-pos-ink/75">{r.decidedByName ?? "Waiting"}</td>
+                      <td className="px-4 py-3 text-pos-ink/75">{r.recommendedByName}</td>
+                      <td className="px-4 py-3 text-pos-ink/75">{r.decidedByName ?? "Waiting"}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -354,10 +353,10 @@ export default function ProjectDetailPage() {
 
       {/* Timeline, Flags, Tickets, Ratings, Audit */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-        <Panel title="Lifecycle timeline">
-          <ol className="space-y-3 text-xs">
+        <Panel title="Timeline">
+          <ol className="space-y-3 text-[14px]">
             {d.events.map((ev) => (
-              <li key={ev.id} className="flex items-start justify-between gap-3 border-b border-pos-line/60 pb-2.5 last:border-b-0">
+              <li key={ev.id} className="flex flex-col gap-0.5 border-b border-pos-line/60 pb-2.5 last:border-b-0 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
                 <div>
                   <p className="font-semibold text-pos-ink">{ev.title}</p>
                   <p className="text-pos-ink/70">{ev.detail}</p>
@@ -368,8 +367,8 @@ export default function ProjectDetailPage() {
           </ol>
         </Panel>
 
-        <Panel title="Flags, tickets, ratings & project audit">
-          <div className="space-y-4 text-xs">
+        <Panel title="Flags, tickets and ratings">
+          <div className="space-y-4 text-[13px]">
             <div>
               <p className="font-semibold text-pos-ink">Flags ({d.flags.length})</p>
               {d.flags.length === 0 ? (

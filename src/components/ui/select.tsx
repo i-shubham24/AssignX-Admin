@@ -48,12 +48,12 @@ export function Select<T extends string>({
           aria-describedby={describedBy}
           aria-label={ariaLabel}
           className={cn(
-            "flex cursor-pointer items-center justify-between gap-2 border border-pos-line bg-pos-surface text-left text-[13px] font-medium text-pos-ink transition-colors hover:border-sky/60 focus-visible:border-pos-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky/30 disabled:cursor-not-allowed disabled:opacity-55",
+            "flex cursor-pointer items-center justify-between gap-2 border border-pos-line bg-pos-surface text-left text-[14px] font-medium text-pos-ink transition-colors hover:border-pos-ink/25 focus-visible:border-pos-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pos-accent/25 disabled:cursor-not-allowed disabled:opacity-55",
             variant === "pill"
-              ? "h-9 rounded-full px-3.5"
+              ? "h-10 rounded-full px-3.5 sm:h-9"
               : variant === "sm"
-                ? "h-8 rounded-[9px] px-2.5 text-[12.5px]"
-                : "h-9 w-full rounded-[10px] px-3",
+                ? "h-8 rounded-[9px] px-2.5 text-[13px]"
+                : "h-11 w-full rounded-[10px] px-3 sm:h-9",
             className,
           )}
         >
@@ -95,17 +95,17 @@ export function Select<T extends string>({
                     }
                   }}
                   className={cn(
-                    "flex w-full cursor-pointer items-center justify-between gap-2 rounded-[8px] px-2.5 py-2 text-left text-[13px] outline-none transition-colors hover:bg-pos-muted focus-visible:bg-pos-muted disabled:cursor-not-allowed disabled:opacity-50",
+                    "flex w-full cursor-pointer items-center justify-between gap-2 rounded-[8px] px-2.5 py-2.5 text-left text-[14px] sm:py-2 outline-none transition-colors hover:bg-pos-muted focus-visible:bg-pos-muted disabled:cursor-not-allowed disabled:opacity-50",
                     selected && "bg-pos-tint font-semibold text-pos-accent",
                   )}
                 >
                   <span className="min-w-0">
                     <span className="block truncate">{o.label}</span>
-                    {o.hint ? <span className="block truncate text-[11.5px] font-normal text-pos-ink/55">{o.hint}</span> : null}
+                    {o.hint ? <span className="block truncate text-[13px] font-normal text-pos-ink/55">{o.hint}</span> : null}
                   </span>
                   <span className="flex shrink-0 items-center gap-1.5">
                     {o.badge ? (
-                      <span className="rounded-full bg-mint/25 px-1.5 py-0.5 text-[10.5px] font-semibold text-mint-ink">
+                      <span className="rounded-full bg-mint/25 px-1.5 py-0.5 text-[13px] font-semibold text-mint-ink">
                         {o.badge}
                       </span>
                     ) : null}

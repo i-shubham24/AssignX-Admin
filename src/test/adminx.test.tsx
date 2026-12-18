@@ -116,7 +116,7 @@ describe("AdminX core security, money, and workflow guarantees", () => {
     expect(dbExportNames).toEqual(["listAuditLogs"]);
 
     renderWithProviders(<AuditLogPage />, "FOUNDER");
-    await screen.findByText(/^Append-only$/i);
+    await screen.findByRole("heading", { name: /^Audit log$/i });
     await waitFor(() => {
       expect(screen.getAllByRole("button", { name: /inspect/i }).length).toBeGreaterThan(0);
     });

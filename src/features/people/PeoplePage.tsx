@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Search, Users } from "lucide-react";
 import { searchPeople } from "@/api/admin";
-import { Money, Note, PageHeader, Panel } from "@/components/admin/kit";
+import { Money, PageHeader, Panel } from "@/components/admin/kit";
 import { Code, Pill, RolePill } from "@/components/admin/pills";
 import { QueueTable, type Column } from "@/components/admin/QueueTable";
 import { Button } from "@/components/ui/button";
@@ -45,14 +45,12 @@ export default function PeoplePage() {
   const columns: Column<DirectoryUser>[] = [
     {
       key: "name",
-      header: "Name & contact",
+      header: "Name",
       sort: (r) => r.fullName,
       cell: (r) => (
         <div>
           <p className="font-semibold text-pos-ink">{r.fullName}</p>
-          <p className="text-xs text-pos-ink/60">
-            {r.email} | {r.phoneE164}
-          </p>
+          <p className="break-all text-[13px] text-pos-ink/60">{r.email}</p>
         </div>
       ),
     },
@@ -71,14 +69,16 @@ export default function PeoplePage() {
       key: "status",
       header: "Status",
       sort: (r) => r.status,
-      cell: (r) => (
-        <Pill tone={r.status === "active" ? "success" : r.status === "suspended" ? "warning" : "danger"}>
-          {r.status === "active" ? "Active" : r.status === "suspended" ? "Suspended" : "Removed"}
-        </Pill>
-      ),
+      cell: (r) =>
+        r.status === "active" ? (
+          <span className="text-pos-ink/70">Active</span>
+        ) : (
+          <Pill tone={r.status === "suspended" ? "warning" : "danger"}>{r.status === "suspended" ? "Suspended" : "Removed"}</Pill>
+        ),
     },
     {
       key: "projects",
+      hideOnCard: true,
       header: "Projects",
       align: "right",
       sort: (r) => r.projectsCount,
@@ -86,29 +86,32 @@ export default function PeoplePage() {
     },
     {
       key: "money",
-      header: "Money total",
+      hideOnCard: true,
+      header: "Money",
       align: "right",
       sort: (r) => r.totalMoneyInr,
       cell: (r) => <Money amount={r.totalMoneyInr} />,
     },
     {
       key: "signals",
-      header: "Flags / Tickets",
+      hideOnCard: true,
+      header: "Flags",
       align: "right",
       cell: (r) => (
-        <span className="tabular text-xs text-pos-ink/70">
-          {r.flagsCount} flags / {r.ticketsCount} tickets
+        <span className="tabular text-[13px] text-pos-ink/70">
+          {r.flagsCount} / {r.ticketsCount} tickets
         </span>
       ),
     },
     {
       key: "activity",
-      header: "Joined / Active",
+      hideOnCard: true,
+      header: "Joined",
       sort: (r) => r.lastActiveAt,
       cell: (r) => (
-        <div className="whitespace-nowrap text-xs text-pos-ink/65">
+        <div className="whitespace-nowrap text-[13px] text-pos-ink/65">
           <div>{formatIstDate(r.createdAt)}</div>
-          <div className="text-[11px] text-pos-ink/45">Active {formatRelative(r.lastActiveAt)}</div>
+          <div className="text-[13px] text-pos-ink/45">Active {formatRelative(r.lastActiveAt)}</div>
         </div>
       ),
     },
@@ -117,25 +120,17 @@ export default function PeoplePage() {
   return (
     <div className="space-y-5">
       <PageHeader
-        kicker="Clients, doers, and internal staff"
         title="People"
-        sub="Directory of every account on AssignX, Dolancer, and internal consoles. PAN and payout details stay masked until explicitly revealed."
+        sub={peopleQuery.data ? `${peopleQuery.data.total} accounts` : undefined}
       />
 
-      <Note tone="muted">
-        Privacy guard: email and phone searches never appear in the browser URL or query strings. Opening unmasked PII logs an audit entry.
-      </Note>
-
-      <Panel
-        title="Search directory"
-        sub={peopleQuery.data ? `${peopleQuery.data.total} accounts` : "Loading directory"}
-      >
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-[1fr_200px_200px]">
-          <div className="relative">
+      <Panel>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-[1fr_200px_200px]">
+          <div className="relative sm:col-span-2 md:col-span-1">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-pos-ink/45" />
             <Input
               aria-label="Search people"
-              placeholder="Search by name, email, phone, doer code (R-1001), or project code (AX-000101)"
+              placeholder="Search name, email, phone or code"
               value={q}
               onChange={(e) => {
                 setQ(e.target.value);
@@ -178,7 +173,7 @@ export default function PeoplePage() {
           empty={{
             icon: <Users />,
             title: "No accounts match these filters",
-            body: "Clear the search query or switch role filters.",
+            body: "Try clearing the filters.",
             action: (
               <Button
                 size="sm"
@@ -197,15 +192,15 @@ export default function PeoplePage() {
         />
 
         {peopleQuery.data && totalPages > 1 ? (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-pos-line px-5 py-3 text-xs text-pos-ink/60">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-pos-line px-4 py-3 text-[14px] text-pos-ink/60 sm:px-5">
             <span>
-              Page {page} of {totalPages} ({peopleQuery.data.total} total)
+              Page {page} of {totalPages}
             </span>
             <div className="flex items-center gap-2">
-              <Button size="xs" variant="outline" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>
+              <Button size="sm" variant="outline" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>
                 Previous
               </Button>
-              <Button size="xs" variant="outline" disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)}>
+              <Button size="sm" variant="outline" disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)}>
                 Next
               </Button>
             </div>

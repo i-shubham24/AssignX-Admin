@@ -26,7 +26,7 @@ export function SynTaxDonut({
   let offset = 0;
 
   return (
-    <div className={cn("flex items-center gap-5", className)}>
+    <div className={cn("flex flex-col items-center gap-5 min-[420px]:flex-row", className)}>
       <div className="relative h-[144px] w-[144px] shrink-0">
         {total <= 0 ? (
           <div className="h-full w-full rounded-full border-[16px] border-pos-muted" aria-hidden="true" />
@@ -53,12 +53,12 @@ export function SynTaxDonut({
           </svg>
         )}
         <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-          <span className="text-[11.5px] text-pos-ink/60">{centerLabel}</span>
+          <span className="text-[13px] text-pos-ink/60">{centerLabel}</span>
           <span className="text-[16px] font-semibold tabular text-pos-ink">{centerValue}</span>
         </div>
       </div>
 
-      <ul className="min-w-0 flex-1 space-y-2 text-[13px]">
+      <ul className="w-full min-w-0 flex-1 space-y-2 text-[14px]">
         {data.map((d, i) => (
           <li key={d.key} className="flex min-w-0 items-center gap-2">
             <i className="h-2.5 w-2.5 shrink-0 rounded-[2px]" style={{ background: DONUT_PALETTE[i % DONUT_PALETTE.length] }} aria-hidden="true" />

@@ -185,7 +185,7 @@ export default function BansPage() {
           <Link to={`/people/${r.id}`} className="font-semibold text-pos-ink hover:text-pos-accent hover:underline">
             {r.fullName}
           </Link>
-          <p className="text-xs text-pos-ink/60">
+          <p className="text-[13px] text-pos-ink/60">
             {r.email} {r.doerProfile ? `(${r.doerProfile.doerCode})` : ""}
           </p>
         </div>
@@ -201,34 +201,36 @@ export default function BansPage() {
       key: "status",
       header: "Status",
       sort: (r) => r.status,
-      cell: (r) => (
-        <Pill tone={r.status === "active" ? "success" : r.status === "suspended" ? "warning" : "danger"}>
-          {r.status === "active" ? "Active" : r.status === "suspended" ? "Suspended" : "Removed"}
-        </Pill>
-      ),
+      cell: (r) =>
+        r.status === "active" ? (
+          <span className="text-pos-ink/70">Active</span>
+        ) : (
+          <Pill tone={r.status === "suspended" ? "warning" : "danger"}>{r.status === "suspended" ? "Suspended" : "Removed"}</Pill>
+        ),
     },
     {
       key: "balance",
-      header: "Cleared balance",
+      hideOnCard: true,
+      header: "Balance",
       align: "right",
       sort: (r) => r.doerProfile?.balanceAvailableInr ?? 0,
       cell: (r) =>
         r.doerProfile ? (
           <Money amount={r.doerProfile.balanceAvailableInr} />
         ) : (
-          <span className="text-xs text-pos-ink/45">Not applicable</span>
+          <span className="text-[13px] text-pos-ink/45">None</span>
         ),
     },
     {
       key: "actions",
-      header: "Intervention",
+      header: "Action",
       align: "right",
       cell: (r) => (
-        <div className="inline-flex items-center gap-1.5">
+        <div className="inline-flex flex-wrap items-center gap-1.5">
           {r.status === "active" ? (
             <>
               <Button
-                size="xs"
+                size="sm"
                 variant="outline"
                 onClick={() => {
                   setActionError(null);
@@ -239,7 +241,7 @@ export default function BansPage() {
                 Suspend
               </Button>
               <Button
-                size="xs"
+                size="sm"
                 variant="danger-soft"
                 onClick={() => {
                   setActionError(null);
@@ -253,7 +255,7 @@ export default function BansPage() {
           ) : r.status === "suspended" ? (
             <>
               <Button
-                size="xs"
+                size="sm"
                 variant="soft"
                 onClick={() => {
                   setActionError(null);
@@ -264,7 +266,7 @@ export default function BansPage() {
                 <RotateCcw className="h-3 w-3" /> Reinstate
               </Button>
               <Button
-                size="xs"
+                size="sm"
                 variant="danger-soft"
                 onClick={() => {
                   setActionError(null);
@@ -276,7 +278,7 @@ export default function BansPage() {
               </Button>
             </>
           ) : (
-            <span className="text-xs text-pos-ink/50">Removed and blacklisted</span>
+            <span className="text-[13px] text-pos-ink/50">Blacklisted</span>
           )}
         </div>
       ),
@@ -286,19 +288,20 @@ export default function BansPage() {
   const blacklistColumns: Column<BlacklistEntry>[] = [
     {
       key: "type",
-      header: "Hash type",
+      header: "Type",
       sort: (r) => r.hashType,
-      cell: (r) => <Pill tone="info" dot={false}>{r.hashType.toUpperCase()}</Pill>,
+      cell: (r) => <span className="font-medium text-pos-ink/80">{r.hashType.toUpperCase()}</span>,
     },
     {
       key: "masked",
-      header: "Masked identifier",
+      header: "Identifier",
       cell: (r) => <Code className="font-semibold text-pos-ink">{r.maskedIdentifier}</Code>,
     },
     {
       key: "hash",
-      header: "Hash digest",
-      cell: (r) => <Code className="text-[11px] text-pos-ink/60">{r.hashValue}</Code>,
+      hideOnCard: true,
+      header: "Hash",
+      cell: (r) => <Code className="block max-w-[180px] truncate text-[13px] text-pos-ink/60">{r.hashValue}</Code>,
     },
     {
       key: "reason",
@@ -307,9 +310,10 @@ export default function BansPage() {
     },
     {
       key: "addedBy",
+      hideOnCard: true,
       header: "Added by",
       cell: (r) => (
-        <div className="text-xs">
+        <div className="text-[13px]">
           <p className="font-medium text-pos-ink">{r.addedByName}</p>
           <p className="text-pos-ink/55">{formatIstDateTime(r.createdAt)}</p>
         </div>
@@ -321,7 +325,7 @@ export default function BansPage() {
       align: "right",
       cell: (r) => (
         <Button
-          size="xs"
+          size="sm"
           variant="danger-soft"
           onClick={() => {
             setActionError(null);
@@ -338,7 +342,6 @@ export default function BansPage() {
   return (
     <div className="space-y-5">
       <PageHeader
-        kicker="Moderation"
         title="Bans and blacklist"
         sub="Suspend or remove clients and doers. Staff are handled in Roles."
         actions={
@@ -347,7 +350,7 @@ export default function BansPage() {
             value={tab}
             onChange={setTab}
             options={[
-              { value: "users", label: "Clients & Doers", count: nonStaffUsers.length },
+              { value: "users", label: "Clients and doers", count: nonStaffUsers.length },
               { value: "blacklist", label: "Blacklist", count: blacklistQuery.data?.length ?? 0 },
             ]}
           />
@@ -355,7 +358,7 @@ export default function BansPage() {
       />
 
       {lastQueuedSettlement ? (
-        <Note tone="mint">
+        <Note tone="ink">
           <strong>{lastQueuedSettlement.doerName} removed.</strong>{" "}
           {lastQueuedSettlement.amountInr > 0 ? (
             <>
@@ -377,7 +380,7 @@ export default function BansPage() {
 
       {tab === "users" ? (
         <>
-          <Panel title="Find client or doer" sub="Search by name, email, phone, or doer code">
+          <Panel>
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
               <div className="relative flex-1">
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-pos-ink/45" />
@@ -421,8 +424,8 @@ export default function BansPage() {
         </>
       ) : (
         <Panel
-          title="Hash blacklist"
-          sub="Only a masked value and a one-way hash are kept. Sign-ups and payout accounts that match are blocked."
+          title="Blacklist"
+          sub="Matching sign-ups and payout accounts are blocked."
           actions={
             <Button
               size="sm"
@@ -434,7 +437,7 @@ export default function BansPage() {
                 setAddBlOpen(true);
               }}
             >
-              <Plus className="h-4 w-4" /> Add manual entry
+              <Plus className="h-4 w-4" /> Add entry
             </Button>
           }
           flush
@@ -511,7 +514,7 @@ export default function BansPage() {
                   <p className="mt-1 text-lg font-bold tabular">
                     <Money amount={modalAction.user.doerProfile.balanceAvailableInr} />
                   </p>
-                  <p className="mt-1 text-xs text-pos-ink/70">
+                  <p className="mt-1 text-[13px] text-pos-ink/70">
                     Money a doer has already earned is always paid, even on removal. This goes to QQD to pay out, less TDS where it applies.
                   </p>
                 </div>
@@ -646,10 +649,10 @@ export default function BansPage() {
               className="space-y-4"
             >
               {!REMOVAL_REASON_SAVED ? (
-                <p className="text-xs text-pos-ink/60">The audit log records who removed it and when.</p>
+                <p className="text-[13px] text-pos-ink/60">The audit log records who removed it and when.</p>
               ) : null}
               {actionError && !REMOVAL_REASON_SAVED ? (
-                <p role="alert" className="text-xs font-medium text-danger-ink">
+                <p role="alert" className="text-[13px] font-medium text-danger-ink">
                   {actionError}
                 </p>
               ) : null}

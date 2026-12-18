@@ -58,9 +58,9 @@ export function CommandPalette() {
               autoFocus
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search screens, P&L, audit log, config..."
+              placeholder="Go to a screen"
               aria-label="Search commands"
-              className="h-10 w-full rounded-full border border-pos-line bg-pos-muted pl-10 pr-4 text-[13.5px] text-pos-ink outline-none focus:border-pos-accent"
+              className="h-10 w-full rounded-full border border-pos-line bg-pos-muted pl-10 pr-4 text-[14px] text-pos-ink outline-none focus:border-pos-accent"
             />
           </div>
 
@@ -76,11 +76,11 @@ export function CommandPalette() {
                       setQuery("");
                       navigate(item.to);
                     }}
-                    className="flex w-full cursor-pointer items-center gap-3 rounded-[10px] px-3 py-2 text-left text-[13.5px] text-pos-ink transition-colors hover:bg-pos-tint"
+                    className="flex w-full cursor-pointer items-center gap-3 rounded-[10px] px-3 py-2 text-left text-[14px] text-pos-ink transition-colors hover:bg-pos-tint"
                   >
                     <Icon className="h-4 w-4 text-pos-accent" aria-hidden="true" />
                     <span className="flex-1 font-medium">{item.label}</span>
-                    <span className="text-[11.5px] text-pos-ink/50">{item.group}</span>
+                    <span className="text-[13px] text-pos-ink/50">{item.group}</span>
                     <ArrowRight className="h-3.5 w-3.5 text-pos-ink/40" aria-hidden="true" />
                   </button>
                 </li>
@@ -98,7 +98,7 @@ export function CommandPalette() {
                 toggleDark();
                 setOpen(false);
               }}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-pos-line px-3 py-1.5 text-xs font-medium text-pos-ink hover:bg-pos-muted"
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-pos-line px-3 py-1.5 text-[13px] font-medium text-pos-ink hover:bg-pos-muted"
             >
               {dark ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
               {dark ? "Switch to light mode" : "Switch to dark mode"}
@@ -109,7 +109,7 @@ export function CommandPalette() {
                 setOpen(false);
                 lockSession();
               }}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-pos-line px-3 py-1.5 text-xs font-medium text-pos-ink hover:bg-pos-muted"
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-pos-line px-3 py-1.5 text-[13px] font-medium text-pos-ink hover:bg-pos-muted"
             >
               <Lock className="h-3.5 w-3.5" />
               Lock console

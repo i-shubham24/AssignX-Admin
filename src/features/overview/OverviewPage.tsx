@@ -1,19 +1,11 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
-import {
-  AlarmClock,
-  AlertTriangle,
-  ArrowUpRight,
-  ChevronDown,
-  Clock,
-  FileWarning,
-  ShieldAlert,
-} from "lucide-react";
+import { AlertTriangle, ArrowUpRight, ChevronDown, Clock } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { fetchOverview } from "@/api/admin";
 import { SynTaxDonut } from "@/components/admin/charts";
-import { ErrorState, Note, PageHeader, Panel, StatTile } from "@/components/admin/kit";
+import { ErrorState, PageHeader, Panel, StatTile } from "@/components/admin/kit";
 import { Code, Pill, StatusPill } from "@/components/admin/pills";
 import { PixelField } from "@/components/admin/primitives";
 import { QueueTable, type Column } from "@/components/admin/QueueTable";
@@ -43,6 +35,10 @@ export default function OverviewPage() {
   const totalBreached = data ? data.queues.reduce((s, q) => s + q.breached, 0) : 0;
   const topBreach = data?.slaBreaches[0];
   const topStalled = data?.stalledProjects[0];
+  const SEVERITY_RANK: Record<string, number> = { critical: 0, high: 1, medium: 2 };
+  const sortedAlerts = data
+    ? [...data.alerts].sort((a, b) => (SEVERITY_RANK[a.severity] ?? 9) - (SEVERITY_RANK[b.severity] ?? 9))
+    : [];
 
   const statusDonut = data
     ? PROJECT_STATUS_ORDER.map((s) => ({
@@ -61,38 +57,35 @@ export default function OverviewPage() {
     },
     {
       key: "count",
-      header: "Items",
+      header: "Waiting",
       align: "right",
       sort: (r) => r.count,
       cell: (r) => <span className="tabular font-semibold text-pos-ink">{r.count}</span>,
     },
     {
       key: "breached",
-      header: "Breached",
+      header: "Late",
       align: "right",
       sort: (r) => r.breached,
-      cell: (r) => (
-        <Pill tone={r.breached > 0 ? "danger" : "success"}>
-          {r.breached > 0 ? `${r.breached} late` : "On time"}
-        </Pill>
-      ),
+      cell: (r) =>
+        r.breached > 0 ? <Pill tone="danger">{`${r.breached} late`}</Pill> : <span className="text-pos-ink/55">None</span>,
     },
     {
       key: "oldest",
-      header: "Oldest item age",
+      header: "Oldest",
       align: "right",
       sort: (r) => r.oldestAgeMinutes,
       cell: (r) => <span className="tabular text-pos-ink/75">{formatSpan(r.oldestAgeMinutes * MINUTE)}</span>,
     },
     {
       key: "target",
-      header: "Time target",
+      header: "Target",
       align: "right",
       sort: (r) => r.slaTargetMinutes,
       cell: (r) => (
         <span className="tabular text-pos-ink/60">
           {DEADLINE_QUEUES.has(r.queue)
-            ? "Project deadline"
+            ? "Deadline"
             : Number.isFinite(r.slaTargetMinutes) && r.slaTargetMinutes > 0
               ? formatSpan(r.slaTargetMinutes * MINUTE)
               : "Not set"}
@@ -109,7 +102,7 @@ export default function OverviewPage() {
       cell: (r) => (
         <div>
           <Code className="font-semibold text-pos-ink">{r.projectCode}</Code>
-          <p className="max-w-[240px] truncate text-xs text-pos-ink/60">{r.projectTitle}</p>
+          <p className="max-w-[260px] truncate text-[13px] text-pos-ink/60">{r.projectTitle}</p>
         </div>
       ),
     },
@@ -117,7 +110,7 @@ export default function OverviewPage() {
       key: "queue",
       header: "Queue",
       sort: (r) => r.queue,
-      cell: (r) => <Pill tone="warning" dot={false}>{QUEUE_META[r.queue].label}</Pill>,
+      cell: (r) => <span className="text-pos-ink/80">{QUEUE_META[r.queue].label}</span>,
     },
     {
       key: "overBy",
@@ -125,7 +118,7 @@ export default function OverviewPage() {
       align: "right",
       sort: (r) => r.overByMinutes,
       cell: (r) => (
-        <span className="inline-flex items-center gap-1 rounded-full bg-danger-bg px-2.5 py-0.5 text-xs font-semibold tabular text-danger-ink">
+        <span className="inline-flex items-center gap-1 rounded-full bg-danger-bg px-2.5 py-0.5 text-[13px] font-semibold tabular text-danger-ink">
           <Clock className="h-3 w-3" aria-hidden="true" />
           {formatSpan(r.overByMinutes * MINUTE)}
         </span>
@@ -135,7 +128,7 @@ export default function OverviewPage() {
       key: "escalatedTo",
       header: "Escalated to",
       sort: (r) => r.escalatedTo,
-      cell: (r) => <span className="text-xs font-medium text-pos-ink/80">{r.escalatedTo}</span>,
+      cell: (r) => <span className="text-pos-ink/80">{r.escalatedTo}</span>,
     },
   ];
 
@@ -143,30 +136,29 @@ export default function OverviewPage() {
     <div className="space-y-5">
       <PageHeader
         kicker={formatIstDayHeading()}
-        title="Control tower"
-        sub="Projects by status, every queue, late items, alerts and money taken today. Refreshes every minute."
+        title="Overview"
       />
 
-      {/* SynTax Today Row: Mint Pixel Hero Card + 4 KPI StatTiles */}
-      <section className="grid grid-cols-1 gap-3.5 xl:grid-cols-12" aria-label="Operational summary">
-        <div className="pixel-host relative flex min-h-[180px] flex-col overflow-hidden rounded-[14px] bg-mint p-5 text-[#141416] xl:col-span-4">
+      {/* Today: the one project that needs the founder now, then four key numbers. */}
+      <section className="grid grid-cols-1 gap-3 sm:gap-3.5 xl:grid-cols-12" aria-label="Today">
+        <div className="pixel-host relative flex min-h-[168px] flex-col overflow-hidden rounded-[14px] bg-mint p-4 text-[#141416] sm:p-5 xl:col-span-4">
           <PixelField seed={12} count={34} cell={14} cols={20} rows={10} color="#c9f9d8" maxOpacity={0.75} />
-          <p className="relative text-[12.5px] font-medium text-[#141416]/75">Immediate intervention</p>
+          <p className="relative text-[14px] font-medium text-[#141416]/75">Needs you now</p>
           {topStalled ? (
             <>
               <p className="relative mt-2 truncate text-[18px] font-semibold tracking-[-0.02em]">
                 {topStalled.code}: {topStalled.title}
               </p>
-              <p className="relative text-[13px] text-[#141416]/75">Stalled project in no queue</p>
+              <p className="relative text-[14px] text-[#141416]/75">Stalled, not in any queue</p>
               <div className="relative mt-auto flex flex-wrap items-end justify-between gap-3 pt-4">
                 <p className="text-[32px] font-semibold leading-none tracking-[-0.04em] tabular">
                   {data?.stalledProjects.length ?? 0}
-                  <span className="ml-2 text-[14px] font-medium tracking-normal">stalled alert(s)</span>
+                  <span className="ml-2 text-[14px] font-medium tracking-normal">stalled</span>
                 </p>
                 <button
                   type="button"
                   onClick={() => navigate(`/ledger/${topStalled.id}`)}
-                  className="flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-[#141416] px-4 text-[12.5px] font-medium text-white transition-opacity hover:opacity-90"
+                  className="flex h-11 shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-[#141416] px-5 text-[14px] font-medium text-white transition-opacity hover:opacity-90 sm:h-10"
                 >
                   Open <ArrowUpRight className="h-3.5 w-3.5" />
                 </button>
@@ -175,7 +167,7 @@ export default function OverviewPage() {
           ) : topBreach ? (
             <>
               <p className="relative mt-2 truncate text-[18px] font-semibold tracking-[-0.02em]">{topBreach.projectCode}</p>
-              <p className="relative text-[13px] text-[#141416]/75">{QUEUE_META[topBreach.queue].label}</p>
+              <p className="relative text-[14px] text-[#141416]/75">{QUEUE_META[topBreach.queue].label}</p>
               <div className="relative mt-auto flex flex-wrap items-end justify-between gap-3 pt-4">
                 <p className="text-[32px] font-semibold leading-none tracking-[-0.04em] tabular">
                   {formatSpan(topBreach.overByMinutes * MINUTE)}
@@ -184,24 +176,24 @@ export default function OverviewPage() {
                 <button
                   type="button"
                   onClick={() => navigate(`/ledger/${topBreach.projectId}`)}
-                  className="flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-[#141416] px-4 text-[12.5px] font-medium text-white transition-opacity hover:opacity-90"
+                  className="flex h-11 shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-[#141416] px-5 text-[14px] font-medium text-white transition-opacity hover:opacity-90 sm:h-10"
                 >
                   Open <ArrowUpRight className="h-3.5 w-3.5" />
                 </button>
               </div>
             </>
           ) : (
-            <p className="relative mt-auto text-[18px] font-semibold">Every queue is on time.</p>
+            <p className="relative mt-auto text-[18px] font-semibold">Nothing needs you right now.</p>
           )}
         </div>
 
-        <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4 xl:col-span-8">
+        <div className="grid grid-cols-2 gap-3 sm:gap-3.5 lg:grid-cols-4 xl:col-span-8">
           <StatTile
             label="Revenue today"
             tone="ink"
             loading={overviewQuery.isLoading}
             value={data ? formatInrShort(data.revenue.todayInrMinor) : "0"}
-            foot={`${data?.revenue.capturedCountToday ?? 0} payment(s) captured`}
+            foot={`${data?.revenue.capturedCountToday ?? 0} payments`}
             to="/pnl"
           />
           <StatTile
@@ -209,7 +201,7 @@ export default function OverviewPage() {
             tone="plain"
             loading={overviewQuery.isLoading}
             value={data ? formatInrShort(data.revenue.monthInrMinor) : "0"}
-            foot={`${data?.revenue.capturedCountMonth ?? 0} captured this month`}
+            foot={`${data?.revenue.capturedCountMonth ?? 0} payments`}
             to="/pnl"
           />
           <StatTile
@@ -217,7 +209,7 @@ export default function OverviewPage() {
             tone="sky"
             loading={overviewQuery.isLoading}
             value={data ? String(data.activeProjects) : "0"}
-            foot={`${data?.totalProjects ?? 0} total in ledger`}
+            foot={`${data?.totalProjects ?? 0} in total`}
             to="/ledger"
           />
           <StatTile
@@ -225,26 +217,23 @@ export default function OverviewPage() {
             tone="plain"
             loading={overviewQuery.isLoading}
             value={String(totalBreached)}
-            foot={`${data?.stalledProjects.length ?? 0} stalled (no queue)`}
+            foot={`${data?.stalledProjects.length ?? 0} stalled`}
             to="/ledger"
           />
         </div>
       </section>
 
-      {/* Collapsible Risk Radar / Live Operational Alerts (SynTax pattern) */}
-      <section className="pos-card p-4" aria-labelledby="risk-radar-title">
+      {/* Alerts, most severe first. Only Critical is marked. */}
+      <section className="pos-card p-4 sm:p-5" aria-labelledby="risk-radar-title">
         <button
           type="button"
           onClick={() => setRadarOpen((o) => !o)}
           aria-expanded={radarOpen}
-          className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-[10px] text-left transition-colors hover:bg-pos-muted/40"
+          className="flex min-h-10 w-full cursor-pointer items-center justify-between gap-3 rounded-[10px] text-left"
         >
-          <h2 id="risk-radar-title" className="flex flex-wrap items-center gap-2 text-[15px] font-semibold text-pos-ink">
-            <ShieldAlert className="h-4 w-4 shrink-0 text-sky" aria-hidden="true" />
-            <span>Live alerts and stalled monitor</span>
-            <span className="text-[12.5px] font-normal text-pos-ink/55">
-              identity leaks, payment webhooks, queue age, stale projects, projects in no queue
-            </span>
+          <h2 id="risk-radar-title" className="flex items-center gap-2 text-[16px] font-semibold text-pos-ink">
+            Alerts
+            {data ? <span className="text-[14px] font-normal tabular text-pos-ink/50">{data.alerts.length}</span> : null}
           </h2>
           <ChevronDown className={`h-4 w-4 shrink-0 text-pos-ink/60 transition-transform ${radarOpen ? "" : "-rotate-90"}`} />
         </button>
@@ -259,53 +248,44 @@ export default function OverviewPage() {
               className="overflow-hidden"
             >
               <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                {data.alerts.map((al) => {
+                {sortedAlerts.map((al) => {
                   const active = selectedAlert?.id === al.id;
                   return (
                     <button
                       key={al.id}
                       type="button"
                       onClick={() => setSelectedAlert(active ? null : al)}
-                      className={`flex cursor-pointer flex-col rounded-[12px] bg-pos-surface p-3.5 text-left ring-1 transition-[background-color,transform] duration-150 hover:-translate-y-0.5 hover:bg-pos-muted/60 ${
-                        active
-                          ? "ring-2 ring-sky"
-                          : al.severity === "critical"
-                            ? "ring-danger-dot/40"
-                            : al.severity === "high"
-                              ? "ring-warning-dot/40"
-                              : "ring-pos-line"
+                      aria-pressed={active}
+                      className={`flex cursor-pointer flex-col rounded-[12px] bg-pos-surface p-3.5 text-left ring-1 transition-colors duration-150 hover:bg-pos-muted/60 ${
+                        active ? "ring-2 ring-pos-accent" : al.severity === "critical" ? "ring-danger-dot/45" : "ring-pos-line"
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        {al.severity === "critical" ? (
-                          <FileWarning className="h-4 w-4 text-danger-ink" />
-                        ) : (
-                          <AlarmClock className="h-4 w-4 text-warning-ink" />
-                        )}
-                        <Pill tone={al.severity === "critical" ? "danger" : al.severity === "high" ? "warning" : "info"} dot={false}>
-                          {al.severity === "critical" ? "Critical" : al.severity === "high" ? "High" : "Medium"}
-                        </Pill>
-                      </div>
-                      <p className="mt-2.5 text-[13px] font-semibold text-pos-ink">{al.title}</p>
-                      <p className="mt-1 text-[12px] text-pos-ink/60">{al.detail}</p>
-                      <p className="mt-auto pt-2 text-[11px] text-pos-ink/45">Since {formatRelative(al.since)}</p>
+                      {al.severity === "critical" ? (
+                        <span className="mb-1.5 inline-flex items-center gap-1.5 text-[13px] font-semibold text-danger-ink">
+                          <span className="h-2 w-2 rounded-full bg-danger-dot" aria-hidden="true" />
+                          Critical
+                        </span>
+                      ) : null}
+                      <p className="text-[14px] font-semibold text-pos-ink">{al.title}</p>
+                      <p className="mt-1 text-[13px] text-pos-ink/60">{al.detail}</p>
+                      <p className="mt-auto pt-2 text-[13px] text-pos-ink/45">{formatRelative(al.since)}</p>
                     </button>
                   );
                 })}
               </div>
 
               {selectedAlert ? (
-                <div className="mt-3 flex items-center justify-between rounded-[12px] bg-pos-muted px-4 py-3 text-sm">
-                  <div>
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-[12px] bg-pos-muted px-4 py-3 text-[14px]">
+                  <div className="min-w-0">
                     <p className="font-semibold text-pos-ink">{selectedAlert.title}</p>
-                    <p className="text-xs text-pos-ink/65">{selectedAlert.detail}</p>
+                    <p className="text-[13px] text-pos-ink/65">{selectedAlert.detail}</p>
                   </div>
                   {selectedAlert.projectId ? (
                     <Link
                       to={`/ledger/${selectedAlert.projectId}`}
-                      className="inline-flex items-center gap-1 rounded-full bg-pos-ink px-3.5 py-1.5 text-xs font-medium text-pos-surface"
+                      className="inline-flex h-10 items-center gap-1 rounded-full bg-pos-ink px-4 text-[13px] font-medium text-pos-surface"
                     >
-                      Inspect {selectedAlert.projectCode} <ArrowUpRight className="h-3.5 w-3.5" />
+                      Open {selectedAlert.projectCode} <ArrowUpRight className="h-3.5 w-3.5" />
                     </Link>
                   ) : null}
                 </div>
@@ -315,24 +295,9 @@ export default function OverviewPage() {
         </AnimatePresence>
       </section>
 
-      {/* Stalled projects explicit alert list */}
-      {data && data.stalledProjects.length > 0 ? (
-        <Note tone="warning">
-          <strong>{data.stalledProjects.length} stalled project(s)</strong> currently sit in no operational queue:{" "}
-          {data.stalledProjects.map((sp, i) => (
-            <span key={sp.id}>
-              {i > 0 ? ", " : ""}
-              <Link to={`/ledger/${sp.id}`} className="font-semibold underline">
-                {sp.code} ({sp.title})
-              </Link>
-            </span>
-          ))}
-        </Note>
-      ) : null}
-
       {/* Projects by 7 Statuses + Queue Health */}
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-[0.9fr_1.1fr]">
-        <Panel title="Projects by status" sub="Click any status to inspect in the project ledger">
+        <Panel title="Projects by status">
           {data ? (
             <div className="space-y-5">
               <SynTaxDonut
@@ -345,7 +310,7 @@ export default function OverviewPage() {
                   <Link
                     key={st}
                     to={`/ledger?status=${st}`}
-                    className="flex cursor-pointer items-center justify-between rounded-[10px] border border-pos-line/70 px-3 py-2 transition-colors hover:border-pos-accent/40 hover:bg-pos-tint/60"
+                    className="flex min-h-11 cursor-pointer items-center justify-between rounded-[10px] border border-pos-line/70 px-3 py-2 transition-colors hover:bg-pos-muted/60"
                   >
                     <StatusPill status={st} />
                     <span className="tabular text-sm font-semibold text-pos-ink">{data.projectsByStatus[st]}</span>
@@ -358,7 +323,7 @@ export default function OverviewPage() {
           )}
         </Panel>
 
-        <Panel title="Queue health" sub="How many are waiting, how many are late, the oldest wait and the target for each queue" flush>
+        <Panel title="Queues" flush>
           <QueueTable
             rows={data?.queues}
             columns={queueColumns}
@@ -371,7 +336,7 @@ export default function OverviewPage() {
       </div>
 
       {/* SLA Breaches List */}
-      <Panel title="Late in queue" sub="Open a project to see its full history" flush>
+      <Panel title="Late in queue" flush>
         <QueueTable
           rows={data?.slaBreaches}
           columns={breachColumns}
@@ -382,7 +347,7 @@ export default function OverviewPage() {
           empty={{
             icon: <Clock />,
             title: "Nothing is late",
-            body: "Every project in a queue is within its time target.",
+            body: "Every project is within its target.",
           }}
         />
       </Panel>

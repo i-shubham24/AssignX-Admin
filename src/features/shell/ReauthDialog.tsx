@@ -89,7 +89,7 @@ export function ReauthDialog({
                 onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
                 aria-describedby={describedBy}
                 aria-invalid={invalid}
-                className="text-center font-mono text-[18px] tracking-[0.4em]"
+                className="text-center font-mono text-[18px] tracking-[0.4em] sm:text-[18px]"
               />
             )}
           </Field>

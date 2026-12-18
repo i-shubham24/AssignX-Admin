@@ -39,7 +39,7 @@ export function Pill({
   return (
     <span
       className={cn(
-        "inline-flex h-[22px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-[11.5px] font-semibold",
+        "inline-flex h-6 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-[13px] font-medium",
         TONE[tone],
         className,
       )}
@@ -69,7 +69,7 @@ export function UrgencyPill({ urgency, hideStandard = false }: { urgency: Urgenc
   if (hideStandard && urgency === "standard") return null;
   const u = URGENCY_META[urgency] ?? { label: humanizeCode(String(urgency ?? "")), tone: "neutral" as const };
   return (
-    <Pill tone={u.tone} dot={false} className="text-[10.5px] uppercase tracking-[0.04em]">
+    <Pill tone={u.tone} dot={false}>
       {u.label}
     </Pill>
   );
@@ -80,11 +80,8 @@ export function RolePill({ role, className }: { role: UserRole | "SYSTEM"; class
     label: humanizeCode(String(role ?? "")),
     tone: "neutral" as const,
   };
-  return (
-    <Pill tone={r.tone} dot={false} className={className}>
-      {r.label}
-    </Pill>
-  );
+  // A role is a fact, not a state to act on: plain text, no pill.
+  return <span className={cn("whitespace-nowrap text-[13px] font-medium text-pos-ink/80", className)}>{r.label}</span>;
 }
 
 const CATEGORY_LABELS: Record<string, { label: string; tint: string }> = {
@@ -101,19 +98,19 @@ const CATEGORY_LABELS: Record<string, { label: string; tint: string }> = {
 export function CategoryBadge({ category, labelOverride, className }: { category: CategorySlug; labelOverride?: string; className?: string }) {
   const c = CATEGORY_LABELS[category] ?? { label: labelOverride ?? String(category), tint: "bg-neutral-bg text-neutral-ink" };
   return (
-    <span className={cn("inline-flex h-[22px] shrink-0 items-center whitespace-nowrap rounded-md px-2 text-[11.5px] font-semibold", c.tint, className)}>
+    <span className={cn("inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded-md px-2 text-[13px] font-medium", c.tint, className)}>
       {labelOverride ?? c.label}
     </span>
   );
 }
 
 export function Code({ children, className }: { children: React.ReactNode; className?: string }) {
-  return <span className={cn("ident text-[12px] font-medium tracking-tight text-pos-ink/80", className)}>{children}</span>;
+  return <span className={cn("ident text-[13px] font-medium tracking-tight text-pos-ink/80", className)}>{children}</span>;
 }
 
 export function Kbd({ children }: { children: React.ReactNode }) {
   return (
-    <kbd className="inline-flex h-5 min-w-5 items-center justify-center rounded-full border border-pos-line bg-pos-surface px-2 font-mono text-[11px] font-medium text-pos-ink/60">
+    <kbd className="inline-flex h-5 min-w-5 items-center justify-center rounded-md border border-pos-line bg-pos-surface px-1.5 font-mono text-[13px] font-medium text-pos-ink/60">
       {children}
     </kbd>
   );

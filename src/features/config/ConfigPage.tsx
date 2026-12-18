@@ -161,19 +161,22 @@ export default function ConfigPage() {
   return (
     <div className="space-y-5">
       <PageHeader
-        kicker="Business rules"
         title="Configuration"
-        sub="Change business rules without a release. Every save keeps the old version and shows up in the audit log."
+        sub="Every save keeps the old version and is logged."
         actions={
           activeEntry ? (
             <Button variant="outline" onClick={() => setHistoryOpen(true)}>
-              <History className="h-4 w-4" /> Version history (v{activeEntry.version})
+              <History className="h-4 w-4" /> History
             </Button>
           ) : null
         }
       />
 
-      <div className="flex flex-wrap gap-1.5 rounded-[14px] bg-pos-muted p-1.5" role="tablist" aria-label="Configuration sections">
+      <div
+        className="-mx-4 flex gap-1 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:rounded-[12px] sm:bg-pos-muted sm:p-1.5 sm:pb-1.5"
+        role="tablist"
+        aria-label="Configuration sections"
+      >
         {CONFIG_KEYS.map((key) => {
           const t = { key, label: CONFIG_META[key].tab };
           const active = t.key === activeKey;
@@ -186,8 +189,8 @@ export default function ConfigPage() {
               onClick={() => selectTab(t.key)}
               className={
                 active
-                  ? "cursor-pointer rounded-full bg-pos-ink px-3.5 py-1.5 text-[12.5px] font-medium text-pos-surface transition-colors"
-                  : "cursor-pointer rounded-full px-3.5 py-1.5 text-[12.5px] font-medium text-pos-ink/65 transition-colors hover:bg-pos-surface/60 hover:text-pos-ink"
+                  ? "min-h-10 shrink-0 cursor-pointer whitespace-nowrap rounded-[8px] bg-pos-surface px-3.5 text-[14px] font-medium text-pos-ink shadow-[0_0_0_1px_rgb(var(--pos-line))] transition-colors sm:min-h-8 sm:text-[13px]"
+                  : "min-h-10 shrink-0 cursor-pointer whitespace-nowrap rounded-[8px] px-3.5 text-[14px] font-medium text-pos-ink/60 transition-colors hover:text-pos-ink sm:min-h-8 sm:text-[13px]"
               }
             >
               {t.label}
@@ -199,7 +202,7 @@ export default function ConfigPage() {
       {conflictBanner ? (
         <div
           role="alert"
-          className="flex items-center justify-between gap-4 rounded-[12px] border border-danger-dot/40 bg-danger-bg px-4 py-3 text-sm font-medium text-danger-ink"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-danger-dot/40 bg-danger-bg px-4 py-3 text-[14px] font-medium text-danger-ink"
         >
           <span>{conflictBanner}</span>
           <Button
@@ -220,11 +223,7 @@ export default function ConfigPage() {
         title={activeMeta.label}
         sub={
           activeEntry
-            ? [
-                `Version ${activeEntry.version}`,
-                activeEntry.updatedAt ? `last changed ${formatIstDateTime(activeEntry.updatedAt)}` : null,
-                activeEntry.updatedBy ? `by ${activeEntry.updatedBy}` : null,
-              ]
+            ? [`Version ${activeEntry.version}`, activeEntry.updatedAt ? formatIstDateTime(activeEntry.updatedAt) : null]
                 .filter(Boolean)
                 .join(", ")
             : undefined
@@ -232,7 +231,7 @@ export default function ConfigPage() {
       >
         {activeEntry && activeDraft !== null ? (
           <div key={`${activeKey}-v${activeEntry.version}`} className="space-y-5">
-            <p className="text-[13px] text-pos-ink/70">{activeMeta.description}</p>
+            <p className="text-[14px] text-pos-ink/70">{activeMeta.description}</p>
 
             {activeKey === "revenueSplit" ? (
               <RevenueSplitEditor
@@ -331,11 +330,8 @@ export default function ConfigPage() {
                   </Field>
                 ) : (
                   <div className="space-y-1">
-                    <p className="text-xs text-pos-ink/60">
-                      The audit log records who changed what and the old and new values.
-                    </p>
                     {saveError ? (
-                      <p role="alert" className="text-xs font-medium text-danger-ink">
+                      <p role="alert" className="text-[13px] font-medium text-danger-ink">
                         {saveError}
                       </p>
                     ) : null}
@@ -367,12 +363,12 @@ export default function ConfigPage() {
           {historyQuery.isLoading ? (
             <div className="skeleton h-32 w-full" />
           ) : (historyQuery.data ?? []).length === 0 ? (
-            <p className="py-6 text-center text-sm text-pos-ink/60">No prior changes recorded for this key yet.</p>
+            <p className="py-6 text-center text-[14px] text-pos-ink/60">No earlier versions yet.</p>
           ) : (
             <ul className="space-y-3">
               {(historyQuery.data ?? []).map((h) => (
-                <li key={h.id} className="rounded-[12px] border border-pos-line bg-pos-muted/40 p-3.5 text-xs">
-                  <div className="flex items-center justify-between gap-2">
+                <li key={h.id} className="rounded-[12px] border border-pos-line bg-pos-muted/40 p-3.5 text-[13px]">
+                  <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
                     <span className="font-semibold text-pos-ink">
                       Version {h.version}
                       {h.updatedBy ? ` by ${h.updatedBy}` : ""}
@@ -381,10 +377,10 @@ export default function ConfigPage() {
                   </div>
                   {h.reason ? <p className="mt-1 text-pos-ink/80">{h.reason}</p> : null}
                   <div className="mt-2 grid grid-cols-1 gap-2 md:grid-cols-2">
-                    <pre className="max-h-36 overflow-auto rounded bg-pos-surface p-2 font-mono text-[11px]">
+                    <pre className="max-h-36 overflow-auto rounded bg-pos-surface p-2 font-mono text-[13px]">
                       Before: {JSON.stringify(h.beforeValue, null, 2)}
                     </pre>
-                    <pre className="max-h-36 overflow-auto rounded bg-pos-surface p-2 font-mono text-[11px]">
+                    <pre className="max-h-36 overflow-auto rounded bg-pos-surface p-2 font-mono text-[13px]">
                       After: {JSON.stringify(h.afterValue, null, 2)}
                     </pre>
                   </div>
@@ -399,7 +395,7 @@ export default function ConfigPage() {
       <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
         <DialogContent
           title="Confirm revenue split change"
-          description="Effect: all future quotes and P&L projections will split using these updated percentages."
+          description="All future quotes and P&L will use the new split."
           footer={
             <>
               <Button variant="outline" onClick={() => setConfirmOpen(false)}>
@@ -411,7 +407,7 @@ export default function ConfigPage() {
             </>
           }
         >
-          <p className="text-sm text-pos-ink/80">
+          <p className="text-[14px] text-pos-ink/80">
             New split:{" "}
             <strong>
               {(activeDraft as RevenueSplitConfig)?.supervisorPct}% Supervisor / {(activeDraft as RevenueSplitConfig)?.doerPct}% Doer pool /{" "}
@@ -445,9 +441,7 @@ function RevenueSplitEditor({
   const sum = value.supervisorPct + value.doerPct + value.platformPct;
   return (
     <div className="space-y-4">
-      <Note tone="sky">
-        Each quote is split 33% supervisor, 33% doer pool and 34% AssignX. This replaces the PRD's per-level doer cut (35, 45 and 55%) and salaried supervisors. Only the founder can change it.
-      </Note>
+      <Note>Each quote is split 33% supervisor, 33% doer pool and 34% AssignX. Only the founder can change it.</Note>
       <div className="grid max-w-xl grid-cols-1 gap-3 sm:grid-cols-3">
         <Field label="Supervisor (%)">
           {({ id }) => (
@@ -483,7 +477,7 @@ function RevenueSplitEditor({
           )}
         </Field>
       </div>
-      <p className={sum === 100 ? "text-xs font-medium text-pos-green" : "text-xs font-medium text-danger-ink"}>
+      <p className={sum === 100 ? "text-[13px] font-medium text-pos-green" : "text-[13px] font-medium text-danger-ink"}>
         Total: {sum}% (must equal 100%)
       </p>
     </div>
@@ -508,7 +502,7 @@ function RateReferenceEditor({
   return (
     <div className="space-y-3">
       <div className="overflow-x-auto">
-        <table className="pos-table w-full border-separate border-spacing-0 text-xs">
+        <table className="pos-table w-full min-w-[640px] border-separate border-spacing-0 text-[13px]">
           <thead>
             <tr>
               <th className="px-3 py-2 text-left">Category</th>
@@ -536,7 +530,7 @@ function RateReferenceEditor({
                     <Input
                       value={row.category}
                       onChange={(e) => updateRow(idx, { category: e.target.value })}
-                      className="h-8 text-xs"
+                      className="h-8 text-[13px]"
                     />
                   )}
                 </td>
@@ -568,7 +562,7 @@ function RateReferenceEditor({
                       const m = parseMajorToMinor(e.target.value);
                       if (m !== null) updateRow(idx, { lowMinor: m });
                     }}
-                    className="h-8 w-24 text-xs tabular"
+                    className="h-8 w-24 text-[13px] tabular"
                   />
                 </td>
                 <td className="p-2">
@@ -578,7 +572,7 @@ function RateReferenceEditor({
                       const m = parseMajorToMinor(e.target.value);
                       if (m !== null) updateRow(idx, { typicalMinor: m });
                     }}
-                    className="h-8 w-24 text-xs tabular"
+                    className="h-8 w-24 text-[13px] tabular"
                   />
                 </td>
                 <td className="p-2">
@@ -588,7 +582,7 @@ function RateReferenceEditor({
                       const m = parseMajorToMinor(e.target.value);
                       if (m !== null) updateRow(idx, { highMinor: m });
                     }}
-                    className="h-8 w-24 text-xs tabular"
+                    className="h-8 w-24 text-[13px] tabular"
                   />
                 </td>
                 <td className="p-2 text-right">
@@ -639,9 +633,7 @@ function DoerLevelsEditor({
 }) {
   return (
     <div className="space-y-3">
-      <Note tone="muted">
-        The PRD's per-level doer cut is shown but can't be edited here: payouts follow the 33 / 33 / 34 split until the PM changes it.
-      </Note>
+      <Note>Shown for reference. Payouts follow the 33 / 33 / 34 split.</Note>
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         {value.map((lvl, idx) => (
           <div key={lvl.level} className="space-y-3 rounded-[12px] border border-pos-line bg-pos-muted/40 p-4">
@@ -717,7 +709,7 @@ function CategoriesEditor({
     <div className="grid grid-cols-1 gap-5 lg:grid-cols-[260px_1fr]">
       <div className="space-y-2 border-b border-pos-line pb-4 lg:border-b-0 lg:border-r lg:pb-0 lg:pr-4">
         <div className="flex items-center justify-between">
-          <span className="text-xs font-semibold uppercase tracking-wide text-pos-ink/55">Categories ({value.length})</span>
+          <span className="text-[13px] font-medium text-pos-ink/55">Categories ({value.length})</span>
           <Button
             size="xs"
             variant="outline"
@@ -754,7 +746,7 @@ function CategoriesEditor({
                 }
               >
                 <span className="truncate">{cat.label}</span>
-                <span className="text-[11px] opacity-65">{cat.questions.length}q</span>
+                <span className="text-[13px] opacity-65">{cat.questions.length}q</span>
               </button>
             </li>
           ))}
@@ -805,7 +797,7 @@ function CategoriesEditor({
 
           <div className="space-y-2 border-t border-pos-line pt-3">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase tracking-wide text-pos-ink/60">
+              <span className="text-[13px] font-medium text-pos-ink/60">
                 Question set ({current.questions.length})
               </span>
               <Button
@@ -836,7 +828,7 @@ function CategoriesEditor({
                           questions: current.questions.map((item, i) => (i === qIdx ? { ...item, label: e.target.value } : item)),
                         })
                       }
-                      className="h-8 text-xs"
+                      className="h-8 text-[13px]"
                     />
                     <Select
                       variant="sm"
@@ -912,7 +904,7 @@ function CategoriesEditor({
                           ),
                         })
                       }
-                      className="h-8 text-xs"
+                      className="h-8 text-[13px]"
                     />
                   ) : null}
                 </div>
@@ -1070,7 +1062,7 @@ function UploadsEditor({ value, onChange }: { value: UploadLimitsConfig; onChang
           <Textarea
             id={id}
             rows={6}
-            className="font-mono text-xs"
+            className="font-mono text-[13px]"
             value={value.mimeAllowlist.join("\n")}
             onChange={(e) =>
               onChange({
@@ -1099,7 +1091,7 @@ function CurrenciesEditor({
 }) {
   return (
     <div className="space-y-3">
-      <Note tone="sky">Quotes are INR only for now. Turn on another currency only after the PM agrees.</Note>
+      <Note>Quotes are INR only for now. Turn on another currency only after the PM agrees.</Note>
       <div className="flex flex-wrap gap-4">
         {CURRENCIES.map((c) => (
           <Checkbox
@@ -1164,7 +1156,7 @@ function SlaEditor({
 }) {
   return (
     <div className="overflow-x-auto">
-      <table className="pos-table w-full border-separate border-spacing-0 text-xs">
+      <table className="pos-table w-full min-w-[640px] border-separate border-spacing-0 text-[13px]">
         <thead>
           <tr>
             <th className="px-3 py-2 text-left">Queue</th>
@@ -1189,7 +1181,7 @@ function SlaEditor({
                       ),
                     )
                   }
-                  className="h-8 w-24 text-xs tabular"
+                  className="h-8 w-24 text-[13px] tabular"
                 />
               </td>
               <td className="px-3 py-2">
@@ -1204,7 +1196,7 @@ function SlaEditor({
                       ),
                     )
                   }
-                  className="h-8 w-24 text-xs tabular"
+                  className="h-8 w-24 text-[13px] tabular"
                 />
               </td>
               <td className="px-3 py-2">
@@ -1213,7 +1205,7 @@ function SlaEditor({
                   onChange={(e) =>
                     onChange(value.map((r, i) => (i === idx ? { ...r, escalateTo: e.target.value } : r)))
                   }
-                  className="h-8 text-xs"
+                  className="h-8 text-[13px]"
                 />
               </td>
             </tr>
@@ -1227,9 +1219,7 @@ function SlaEditor({
 function TdsEditor({ value, onChange }: { value: TdsConfig; onChange: (v: TdsConfig) => void }) {
   return (
     <div className="space-y-3">
-      <Note tone="sky">
-        Under section 194J, TDS starts once a doer's payments in a financial year pass Rs 50,000 (raised from Rs 30,000 in FY 2025-26).
-      </Note>
+      <Note>TDS starts once a doer is paid more than Rs 50,000 in a financial year.</Note>
       <div className="grid max-w-xl grid-cols-1 gap-3 sm:grid-cols-3">
         <Field label="Section">
           {({ id }) => <Input id={id} value={value.section} onChange={(e) => onChange({ ...value, section: e.target.value })} />}

@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { BookOpen, Lock, Search } from "lucide-react";
+import { BookOpen, Search } from "lucide-react";
 import { fetchConfigs, fetchLedgerProjects } from "@/api/admin";
-import { Money, Note, PageHeader, Panel } from "@/components/admin/kit";
+import { Money, PageHeader, Panel } from "@/components/admin/kit";
 import { CategoryBadge, Code, StatusPill, UrgencyPill } from "@/components/admin/pills";
 import { QueueTable, type Column } from "@/components/admin/QueueTable";
 import { Button } from "@/components/ui/button";
@@ -89,7 +89,7 @@ export default function LedgerPage() {
       cell: (r) => (
         <div className="max-w-[220px] space-y-1">
           <CategoryBadge category={r.category} />
-          <p className="truncate text-xs text-pos-ink/70">{r.title}</p>
+          <p className="truncate text-[13px] text-pos-ink/70">{r.title}</p>
         </div>
       ),
     },
@@ -107,6 +107,7 @@ export default function LedgerPage() {
     },
     {
       key: "supervisor",
+      hideOnCard: true,
       header: "Supervisor",
       sort: (r) => r.supervisorName ?? "",
       cell: (r) => <span className="text-pos-ink/75">{r.supervisorName ?? "Unassigned"}</span>,
@@ -120,6 +121,7 @@ export default function LedgerPage() {
     },
     {
       key: "paid",
+      hideOnCard: true,
       header: "Paid",
       align: "right",
       sort: (r) => r.paidInr,
@@ -127,6 +129,7 @@ export default function LedgerPage() {
     },
     {
       key: "refunded",
+      hideOnCard: true,
       header: "Refunded",
       align: "right",
       sort: (r) => r.refundedInr,
@@ -134,6 +137,7 @@ export default function LedgerPage() {
     },
     {
       key: "doerCost",
+      hideOnCard: true,
       header: "Doer cost",
       align: "right",
       sort: (r) => r.doerCostInr,
@@ -141,6 +145,7 @@ export default function LedgerPage() {
     },
     {
       key: "supShare",
+      hideOnCard: true,
       header: "Supervisor share",
       align: "right",
       sort: (r) => r.supervisorShareInr,
@@ -160,12 +165,13 @@ export default function LedgerPage() {
     },
     {
       key: "created",
-      header: "Created / Updated",
+      hideOnCard: true,
+      header: "Created",
       sort: (r) => r.updatedAt,
       cell: (r) => (
-        <div className="whitespace-nowrap text-xs text-pos-ink/65">
+        <div className="whitespace-nowrap text-[13px] text-pos-ink/65">
           <div>{formatIstDate(r.createdAt)}</div>
-          <div className="text-[11px] text-pos-ink/45">Updated {formatRelative(r.updatedAt)}</div>
+          <div className="text-[13px] text-pos-ink/45">Updated {formatRelative(r.updatedAt)}</div>
         </div>
       ),
     },
@@ -174,30 +180,17 @@ export default function LedgerPage() {
   return (
     <div className="space-y-5">
       <PageHeader
-        kicker="Read-only lifecycle and money ledger"
         title="Projects"
-        sub="Complete searchable record of every project, quote, payment, refund, doer cost, supervisor share, and realized margin."
-        actions={
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-pos-muted px-3.5 py-1.5 text-xs font-medium text-pos-ink/75">
-            <Lock className="h-3.5 w-3.5" aria-hidden="true" /> Read-only ledger
-          </span>
-        }
+        sub="Read only. Quoting and delivery happen in the Supervisor Portal."
       />
 
-      <Note tone="muted">
-        AdminX observes project records without modifying day-to-day workflow. Operational quoting, assignment, and delivery happen in Supervisor Portal.
-      </Note>
-
-      <Panel
-        title="Filter projects"
-        sub={ledgerQuery.data ? `${ledgerQuery.data.total} projects found` : "Loading project ledger"}
-      >
+      <Panel>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div className="relative min-w-0 sm:col-span-2">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-pos-ink/45" />
             <Input
               aria-label="Search projects"
-              placeholder="Search by code (AX-000101), title, client, or supervisor"
+              placeholder="Search code, title, client or supervisor"
               value={q}
               onChange={(e) => {
                 setQ(e.target.value);
@@ -252,8 +245,8 @@ export default function LedgerPage() {
           </div>
           <div className="flex items-center sm:col-span-2">
             {invalidDateRange ? (
-              <span role="alert" className="text-xs font-medium text-danger-ink">
-                Created from date cannot be after Created to date.
+              <span role="alert" className="text-[13px] font-medium text-danger-ink">
+                The start date must be before the end date.
               </span>
             ) : q || status !== "ALL" || category !== "ALL" || from || to ? (
               <Button
@@ -271,9 +264,9 @@ export default function LedgerPage() {
               >
                 Reset filters
               </Button>
-            ) : (
-              <span className="text-xs text-pos-ink/50">Dates filter by project creation date (IST).</span>
-            )}
+            ) : ledgerQuery.data ? (
+              <span className="text-[14px] text-pos-ink/55">{ledgerQuery.data.total} projects</span>
+            ) : null}
           </div>
         </div>
       </Panel>
@@ -291,7 +284,7 @@ export default function LedgerPage() {
           empty={{
             icon: <BookOpen />,
             title: "No projects match these filters",
-            body: "Clear filters or adjust the date range to browse all projects.",
+            body: "Try clearing the filters.",
             action: (
               <Button
                 size="sm"
@@ -312,15 +305,15 @@ export default function LedgerPage() {
         />
 
         {ledgerQuery.data && totalPages > 1 ? (
-          <div className="flex items-center justify-between border-t border-pos-line px-5 py-3 text-xs text-pos-ink/60">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-pos-line px-4 py-3 text-[14px] text-pos-ink/60 sm:px-5">
             <span>
-              Page {page} of {totalPages} ({ledgerQuery.data.total} total)
+              Page {page} of {totalPages}
             </span>
             <div className="flex items-center gap-2">
-              <Button size="xs" variant="outline" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>
+              <Button size="sm" variant="outline" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>
                 Previous
               </Button>
-              <Button size="xs" variant="outline" disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)}>
+              <Button size="sm" variant="outline" disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)}>
                 Next
               </Button>
             </div>
